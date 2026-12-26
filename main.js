@@ -77,12 +77,14 @@ const NR_DEFAULT_SETTINGS = {
 	memoCustomPos: null,
 	/** 外部改写文档后，是否把阅读位置恢复到原来的段落 */
 	preserveScrollOnExternalEdit: true,
-	/** 「复制给 AI」包含的范围：默认只发整篇备忘与带文字的备注/批注，不发无备注的进度状态 */
-	aiExport: {
+	/** 「复制导出」默认选项与自定义 AI 提示词（留空则使用当前语言内置默认） */
+	exportOptions: {
 		includeMemo: true,
 		includeComments: true,
 		includeStatusIds: [],
+		includeAiPrompt: true,
 	},
+	aiPromptTemplate: '',
 };
 
 /** 运行时桥：CM6 扩展在纯函数里无法直接拿到插件实例，用单例登记。 */
@@ -487,10 +489,15 @@ const NR_I18N = {
 		'drawer.commentOnly': 'Comment only',
 		'drawer.orphan': 'Text changed',
 		'drawer.orphanTip': 'The original text was edited or deleted and cannot be located automatically.',
-		'drawer.copyPending': 'Copy pending list',
-		'drawer.copyForAi': 'Copy for AI',
-		'drawer.copyForAiTip': 'Copy structured review prompt with file path & pending items for AI',
-		'drawer.copyListShort': 'List',
+		'drawer.copyExport': 'Copy export',
+		'drawer.copyExportTip': 'Copy selected review contents to clipboard',
+		'drawer.exportOptions': 'Export options',
+		'drawer.exportMemo': 'Note memo',
+		'drawer.exportComments': 'Block notes & inline comments',
+		'drawer.exportStatusesHeading': 'Include blocks by status',
+		'drawer.exportIncludeAiPrompt': 'Include AI prompt',
+		'drawer.exportPromptHint': 'Customizable in Settings',
+		'drawer.exportCopyNow': 'Copy',
 
 		// Clear dialog
 		'dialog.clearTitle': 'Clear review marks',
@@ -503,20 +510,19 @@ const NR_I18N = {
 		'dialog.clearDoneOnly': 'Clear "{done}" marks only (keep pending & comments)',
 
 		// Pending Markdown export
-		'export.title': '## {name} · Pending review items',
+		'export.title': '## {name} · Review export',
 		'export.fileLine': '> File: `{path}`',
 		'export.aiIntro': 'Please revise the note below based on my review feedback. Preserve the original language and style, edit only the flagged blocks or passages, and leave all other sections untouched.',
 		'export.aiTargetFile': '- **Target file**: `{path}`',
 		'export.aiReviewData': '- **Review data**: `{path}` (optional JSON reference)',
-		'export.aiCopied': 'AI review prompt copied to clipboard',
+		'export.aiCopied': 'Review export with AI prompt copied to clipboard',
 		'export.jsonPathCopied': 'Review JSON path copied: {path}',
-		'export.noReviewFile': 'This note has no saved review data yet',
-		'export.aiEmptyNotice': 'Nothing matches your AI export filter (you can adjust it in Settings)',
+		'export.emptyNotice': 'Nothing matches your selected export options',
 		'export.memoHeading': '### Note memo',
 		'export.empty': '_No pending items._',
 		'export.unmarkedTag': '[Unmarked]',
 		'export.inlineLabel': 'Inline comment',
-		'export.copied': 'Pending review list copied to clipboard',
+		'export.copied': 'Review export copied to clipboard',
 		'export.copyFailed': 'Copy failed. Check clipboard permissions.',
 
 		// Notices
@@ -620,11 +626,10 @@ const NR_I18N = {
 		'settings.dataCount': '{count} notes have saved review data',
 		'settings.dataDesc': 'Stored per note without touching Markdown files. Clearing all marks removes the record automatically.',
 		'settings.aiDesc': 'For local AI agents (Claude Code, Cursor, Antigravity), `index.json` in this folder maps note paths to their review JSON files so agents can locate your feedback directly.',
-		'settings.aiExportName': 'Include when copying for AI',
-		'settings.aiExportDesc': 'Choose what gets sent to AI. By default only note memo and written comments are included, so bare status marks (such as unfinished "Pending" blocks) are not sent as edit requests.',
-		'settings.aiExportMemo': 'Note memo',
-		'settings.aiExportComments': 'Block notes & inline comments',
-		'settings.aiExportStatusOnly': 'Bare "{label}" blocks (no note)',
+		'settings.aiPromptName': 'AI prompt template',
+		'settings.aiPromptDesc': 'Prepended when "Include AI prompt" is checked in the drawer export menu. Leave blank or reset to use the built-in default.',
+		'settings.aiPromptReset': 'Reset default',
+		'settings.aiPromptResetNotice': 'AI prompt reset to default',
 		'settings.copyAiSnippet': 'Copy AI agent instructions',
 		'settings.aiSnippetCopied': 'AI agent snippet copied (paste into CLAUDE.md / AGENTS.md)',
 		'settings.aiSnippetBody': '## Review Feedback (Marginalia Review)\nWhen asked to revise a note based on my review comments:\n1. Look up the note path in `{indexPath}` to find its review JSON filename inside `{reviewDir}/`.\n2. Read `noteMemo`, unresolved `blockMarks` (with non-empty `note` or non-done `statusId`), and unresolved `inlineMarks` (with non-empty `comment`).\n3. Edit only the flagged sections or passages, keeping the rest of the note untouched.',
@@ -653,7 +658,7 @@ const NR_I18N = {
 		'cmd.reloadData': 'Reload review marks for current note',
 		'cmd.restoreBackup': 'Restore review marks from backup',
 		'cmd.openNoteMemo': 'Open note memo',
-		'cmd.copyForAi': 'Copy review feedback for AI',
+		'cmd.copyExport': 'Copy review export',
 		'cmd.copyReviewJsonPath': 'Copy review JSON file path',
 	},
 
@@ -773,10 +778,15 @@ const NR_I18N = {
 		'drawer.commentOnly': '纯批注',
 		'drawer.orphan': '原文已改',
 		'drawer.orphanTip': '对应正文已被修改或删除，无法自动定位',
-		'drawer.copyPending': '复制待处理问题清单',
-		'drawer.copyForAi': '复制给 AI',
-		'drawer.copyForAiTip': '复制带文件路径与修订指令的审阅清单，直接粘贴给 AI 修改',
-		'drawer.copyListShort': '清单',
+		'drawer.copyExport': '复制导出',
+		'drawer.copyExportTip': '按当前勾选项复制审阅内容',
+		'drawer.exportOptions': '选择导出内容',
+		'drawer.exportMemo': '整篇备忘',
+		'drawer.exportComments': '段落备注与划词批注',
+		'drawer.exportStatusesHeading': '按状态包含段落',
+		'drawer.exportIncludeAiPrompt': '附带 AI 提示词',
+		'drawer.exportPromptHint': '可在插件设置中自定义提示词',
+		'drawer.exportCopyNow': '立即复制',
 
 		// 清除确认弹窗
 		'dialog.clearTitle': '清除审阅标记',
@@ -789,20 +799,20 @@ const NR_I18N = {
 		'dialog.clearDoneOnly': '仅清除「{done}」标记（保留待处理与批注）',
 
 		// 导出清单
-		'export.title': '## {name} · 待处理问题清单',
+		'export.title': '## {name} · 审阅导出',
 		'export.fileLine': '> 文件：`{path}`',
 		'export.aiIntro': '请根据以下审阅意见修订该笔记正文，保持原有语言与写作风格，仅修改标注有问题或带批注的部分，其余未提及段落保持原样。',
 		'export.aiTargetFile': '- **目标文件**：`{path}`',
 		'export.aiReviewData': '- **审阅数据**：`{path}`（可选 JSON 参考）',
-		'export.aiCopied': 'AI 修订提示与审阅清单已复制到剪贴板',
+		'export.aiCopied': '已复制带 AI 提示词的审阅内容',
 		'export.jsonPathCopied': '已复制审阅数据路径：{path}',
 		'export.noReviewFile': '当前笔记还没有保存的审阅数据',
-		'export.aiEmptyNotice': '当前没有符合「复制给 AI」筛选条件的内容（可在设置中调整）',
+		'export.emptyNotice': '当前勾选项下没有可导出的内容',
 		'export.memoHeading': '### 整篇备忘',
 		'export.empty': '_没有待处理项。_',
 		'export.unmarkedTag': '[未标记]',
 		'export.inlineLabel': '划词批注',
-		'export.copied': '待处理问题清单已复制到剪贴板',
+		'export.copied': '审阅导出内容已复制到剪贴板',
 		'export.copyFailed': '复制失败，请检查剪贴板权限',
 
 		// 提示信息
@@ -906,11 +916,10 @@ const NR_I18N = {
 		'settings.dataCount': '当前存有 {count} 篇笔记的审阅数据',
 		'settings.dataDesc': '每篇笔记独立保存，不修改正文；清空全部标记后会自动移除对应记录。',
 		'settings.aiDesc': '供本地 AI 代理（Claude Code、Cursor、Antigravity 等）使用：该目录下的 `index.json` 自动维护「笔记路径 → 审阅 JSON」映射，方便代理按路径直接定位批注。',
-		'settings.aiExportName': '「复制给 AI」包含的内容',
-		'settings.aiExportDesc': '选择复制给 AI 的范围。默认只包含整篇备忘与带文字的备注/批注，避免把仅用于标记阅读进度的状态（如无文字的「待定」）当成修改意见发给 AI。',
-		'settings.aiExportMemo': '整篇备忘',
-		'settings.aiExportComments': '段落备注与划词批注',
-		'settings.aiExportStatusOnly': '无备注的「{label}」段落',
+		'settings.aiPromptName': 'AI 提示词模板',
+		'settings.aiPromptDesc': '在抽屉导出菜单勾选「附带 AI 提示词」时加在最前面。留空或点击恢复默认即可使用内置提示词。',
+		'settings.aiPromptReset': '恢复默认',
+		'settings.aiPromptResetNotice': '已恢复默认 AI 提示词',
 		'settings.copyAiSnippet': '复制 AI 代理指引',
 		'settings.aiSnippetCopied': '已复制 AI 代理指引（可粘贴到 CLAUDE.md / AGENTS.md）',
 		'settings.aiSnippetBody': '## 审阅意见（Marginalia Review）\n当用户要求根据审阅批注修改某篇笔记时：\n1. 先在 `{indexPath}` 中查找该笔记路径对应的审阅 JSON 文件名（位于 `{reviewDir}/` 下）。\n2. 读取其中的 `noteMemo`、未解决的 `blockMarks`（有非空 `note` 或非完成态 `statusId`）以及未解决的 `inlineMarks`（有非空 `comment`）。\n3. 仅修改被标注的段落或划词位置，其余未提及内容保持原样。',
@@ -939,7 +948,7 @@ const NR_I18N = {
 		'cmd.reloadData': '重新载入当前笔记的审阅标记',
 		'cmd.restoreBackup': '从备份恢复当前笔记的审阅标记',
 		'cmd.openNoteMemo': '打开整篇备忘',
-		'cmd.copyForAi': '复制审阅意见给 AI',
+		'cmd.copyExport': '复制审阅导出文本',
 		'cmd.copyReviewJsonPath': '复制当前笔记审阅数据路径',
 	},
 };
@@ -5838,12 +5847,12 @@ function nrEnsureViewShell(plugin, view) {
 				plugin.openNoteMemo(view, actionBtn);
 				return;
 			}
-			if (act === 'copy') {
+			if (act === 'copy-export') {
 				nrCopyPendingList(plugin, view);
 				return;
 			}
-			if (act === 'copy-ai') {
-				nrCopyPendingList(plugin, view, { forAi: true });
+			if (act === 'export-menu') {
+				nrToggleExportOptionsPopover(plugin, view, actionBtn);
 				return;
 			}
 			if (act === 'tab') {
@@ -6177,6 +6186,7 @@ function nrToggleDrawer(plugin, view, force) {
 		nrRefreshDrawer(plugin, view);
 		nrScheduleDrawerInsetSync(shell);
 	} else {
+		nrCloseExportPopover();
 		nrSyncDrawerBottomInset(shell);
 		nrUnloadRenderComponent(shell.renderComp);
 		shell.renderComp = null;
@@ -6444,9 +6454,10 @@ function nrRefreshDrawer(plugin, view) {
 			: nrCollectTodoItems(value);
 	const memoText = String(value.noteMemo || '').trim();
 	const hasMemo = !!memoText;
+	const exportCfg = nrGetExportOptions(plugin);
 	// rev 覆盖 resolved / statusId / note / comment / styles / color 等一切变更，
 	// 彻底杜绝「状态变了但签名没变 → DOM 早退不重绘」的假死。
-	const sig = `${nrGetLocale()}|${shell.tab}|${value.rev || 0}|${items.length}|${nrPathHashHex(memoText)}`;
+	const sig = `${nrGetLocale()}|${shell.tab}|${value.rev || 0}|${items.length}|${nrPathHashHex(memoText)}|${exportCfg.includeAiPrompt ? 1 : 0}`;
 	if (shell.drawerSig === sig) return;
 	shell.drawerSig = sig;
 
@@ -6549,27 +6560,34 @@ function nrRefreshDrawer(plugin, view) {
 
 	const foot = doc.createElement('div');
 	foot.className = 'nr-drawer-foot';
-	const copyAiBtn = nrMakeIconLabelBtn(
-		doc,
-		'sparkles',
-		nrT('drawer.copyForAi'),
-		'nr-btn nr-btn--ghost nr-btn--grow'
-	);
-	copyAiBtn.setAttribute('data-act', 'copy-ai');
-	copyAiBtn.title = nrT('drawer.copyForAiTip');
-	copyAiBtn.setAttribute('aria-label', nrT('drawer.copyForAiTip'));
-	foot.appendChild(copyAiBtn);
+	const split = doc.createElement('div');
+	split.className = 'nr-export-split';
 
 	const copyBtn = nrMakeIconLabelBtn(
 		doc,
-		'clipboard-copy',
-		nrT('drawer.copyListShort'),
-		'nr-btn nr-btn--ghost'
+		exportCfg.includeAiPrompt ? 'sparkles' : 'clipboard-copy',
+		nrT('drawer.copyExport'),
+		'nr-btn nr-btn--ghost nr-export-main'
 	);
-	copyBtn.setAttribute('data-act', 'copy');
-	copyBtn.title = nrT('drawer.copyPending');
-	copyBtn.setAttribute('aria-label', nrT('drawer.copyPending'));
-	foot.appendChild(copyBtn);
+	copyBtn.setAttribute('data-act', 'copy-export');
+	copyBtn.title = nrT('drawer.copyExportTip');
+	copyBtn.setAttribute('aria-label', nrT('drawer.copyExportTip'));
+	split.appendChild(copyBtn);
+
+	const menuOpen = nrIsExportPopoverOpenFor(view);
+	const caretBtn = doc.createElement('button');
+	caretBtn.className = `nr-btn nr-btn--ghost nr-export-caret${menuOpen ? ' is-active' : ''}`;
+	caretBtn.type = 'button';
+	caretBtn.setAttribute('data-act', 'export-menu');
+	caretBtn.setAttribute('aria-haspopup', 'dialog');
+	caretBtn.setAttribute('aria-expanded', menuOpen ? 'true' : 'false');
+	const menuLabel = nrT('drawer.exportOptions');
+	caretBtn.title = menuLabel;
+	caretBtn.setAttribute('aria-label', menuLabel);
+	nrMountIcon(caretBtn, 'chevron-up', '▾');
+	split.appendChild(caretBtn);
+
+	foot.appendChild(split);
 	drawer.appendChild(foot);
 }
 
@@ -6674,6 +6692,7 @@ function nrRefreshViewShell(plugin, view) {
 	shell.contentEl.classList.toggle('nr-shell-on', enabled);
 	if (!enabled) {
 		if (view.file && nrIsMemoPopoverOpenFor(view.file.path)) nrCloseActivePopover();
+		nrCloseExportPopover();
 		shell.contentEl.classList.remove('nr-drawer-open');
 		shell.topSig = '';
 		shell.drawerSig = '';
@@ -6870,31 +6889,281 @@ function nrOpenClearDialog(plugin, view, anchorEl) {
 }
 
 /* --------------------------------------------------------------------------
- * 复制待处理清单
+ * 统一导出：分段按钮 + 选项浮层 + Markdown 组装
  * -------------------------------------------------------------------------- */
 
-function nrCollectAiExportData(plugin, value) {
-	const cfg = (plugin && plugin.settings && plugin.settings.aiExport) || {
-		includeMemo: true,
-		includeComments: true,
-		includeStatusIds: [],
+let nrActiveExportPopover = null;
+
+function nrCloseExportPopover() {
+	if (nrActiveExportPopover) {
+		const p = nrActiveExportPopover;
+		nrActiveExportPopover = null;
+		p.close();
+	}
+}
+
+function nrIsExportPopoverOpenFor(view) {
+	return !!(nrActiveExportPopover && nrActiveExportPopover.view === view);
+}
+
+function nrGetExportOptions(plugin, opts) {
+	const s = (plugin && plugin.settings) || {};
+	const raw =
+		s.exportOptions && typeof s.exportOptions === 'object'
+			? s.exportOptions
+			: s.aiExport && typeof s.aiExport === 'object'
+			? s.aiExport
+			: {};
+	const cfg = {
+		includeMemo: raw.includeMemo !== false,
+		includeComments: raw.includeComments !== false,
+		includeStatusIds: Array.isArray(raw.includeStatusIds)
+			? raw.includeStatusIds.filter((x) => typeof x === 'string' && x)
+			: [],
+		includeAiPrompt: raw.includeAiPrompt !== false,
 	};
-	const includeMemo = cfg.includeMemo !== false;
-	const includeComments = cfg.includeComments !== false;
-	const statusSet = new Set(Array.isArray(cfg.includeStatusIds) ? cfg.includeStatusIds : []);
+	if (opts && typeof opts.forAi === 'boolean') cfg.includeAiPrompt = opts.forAi;
+	return cfg;
+}
+
+function nrEnsureExportOptions(plugin) {
+	if (!plugin.settings) plugin.settings = {};
+	if (!plugin.settings.exportOptions || typeof plugin.settings.exportOptions !== 'object') {
+		plugin.settings.exportOptions = nrGetExportOptions(plugin);
+	}
+	const cfg = plugin.settings.exportOptions;
+	if (typeof cfg.includeMemo !== 'boolean') cfg.includeMemo = true;
+	if (typeof cfg.includeComments !== 'boolean') cfg.includeComments = true;
+	if (!Array.isArray(cfg.includeStatusIds)) cfg.includeStatusIds = [];
+	if (typeof cfg.includeAiPrompt !== 'boolean') cfg.includeAiPrompt = true;
+	return cfg;
+}
+
+function nrSyncExportBtnState(plugin, view) {
+	const shell = view && view.__nrShell;
+	if (!shell || !shell.drawer) return;
+	const drawer = shell.drawerInner || shell.drawer;
+	if (!drawer || typeof drawer.querySelector !== 'function') return;
+	const cfg = nrGetExportOptions(plugin);
+	const mainBtn = drawer.querySelector('[data-act="copy-export"]');
+	if (mainBtn) {
+		const icoSlot = mainBtn.querySelector ? mainBtn.querySelector('.nr-btn-ico') : null;
+		if (icoSlot) nrMountIcon(icoSlot, cfg.includeAiPrompt ? 'sparkles' : 'clipboard-copy', '');
+	}
+	const caretBtn = drawer.querySelector('[data-act="export-menu"]');
+	if (caretBtn) {
+		const open = nrIsExportPopoverOpenFor(view);
+		if (typeof caretBtn.setAttribute === 'function') {
+			caretBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+		}
+		if (caretBtn.classList && typeof caretBtn.classList.toggle === 'function') {
+			caretBtn.classList.toggle('is-active', open);
+		}
+	}
+}
+
+function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
+	nrCloseExportPopover();
+	if (!plugin || !view) return null;
+	const env = nrGetDomEnv(anchorEl || view.contentEl);
+	const doc = env.doc;
+	const win = env.win;
+
+	const el = doc.createElement('div');
+	el.className = 'nr-popover nr-export-popover';
+	el.setAttribute('role', 'dialog');
+	const titleId = nrUid('nr_exp_title');
+	el.setAttribute('aria-labelledby', titleId);
+
+	const head = doc.createElement('div');
+	head.className = 'nr-popover-head';
+	const title = doc.createElement('span');
+	title.className = 'nr-popover-title';
+	title.id = titleId;
+	title.textContent = nrT('drawer.exportOptions');
+	head.appendChild(title);
+
+	let unbind = null;
+	let disposed = false;
+	const close = () => {
+		if (disposed) return;
+		disposed = true;
+		if (unbind) unbind();
+		if (el.parentNode) el.parentNode.removeChild(el);
+		if (nrActiveExportPopover && nrActiveExportPopover.el === el) nrActiveExportPopover = null;
+		nrSyncExportBtnState(plugin, view);
+	};
+
+	const closeBtn = doc.createElement('button');
+	closeBtn.className = 'nr-popover-x';
+	closeBtn.type = 'button';
+	closeBtn.title = nrT('common.close');
+	closeBtn.setAttribute('aria-label', nrT('common.close'));
+	nrMountIcon(closeBtn, 'x', '×');
+	closeBtn.addEventListener('click', (ev) => {
+		ev.preventDefault();
+		ev.stopPropagation();
+		close();
+	});
+	head.appendChild(closeBtn);
+	el.appendChild(head);
+
+	const body = doc.createElement('div');
+	body.className = 'nr-export-body';
+
+	const saveOpts = async () => {
+		const shell = view.__nrShell;
+		if (shell) shell.drawerSig = '';
+		nrSyncExportBtnState(plugin, view);
+		if (typeof plugin.saveSettings === 'function') await plugin.saveSettings();
+	};
+
+	const addCheck = (labelText, checked, dotColor, onChange) => {
+		const row = doc.createElement('label');
+		row.className = 'nr-export-check';
+		const input = doc.createElement('input');
+		input.type = 'checkbox';
+		input.checked = !!checked;
+		input.addEventListener('change', async () => {
+			await onChange(input.checked);
+		});
+		row.appendChild(input);
+		if (dotColor) {
+			const dot = doc.createElement('span');
+			dot.className = 'nr-badge-dot';
+			dot.style.setProperty('--nr-color', dotColor);
+			dot.setAttribute('aria-hidden', 'true');
+			row.appendChild(dot);
+		}
+		const txt = doc.createElement('span');
+		txt.textContent = labelText;
+		row.appendChild(txt);
+		body.appendChild(row);
+	};
+
+	const cfg = nrEnsureExportOptions(plugin);
+	addCheck(nrT('drawer.exportMemo'), cfg.includeMemo !== false, null, async (on) => {
+		nrEnsureExportOptions(plugin).includeMemo = on;
+		await saveOpts();
+	});
+	addCheck(nrT('drawer.exportComments'), cfg.includeComments !== false, null, async (on) => {
+		nrEnsureExportOptions(plugin).includeComments = on;
+		await saveOpts();
+	});
+
+	const statuses =
+		(plugin.settings && Array.isArray(plugin.settings.statuses) && plugin.settings.statuses.length
+			? plugin.settings.statuses
+			: NR_DEFAULT_STATUSES) || [];
+	if (statuses.length) {
+		const d1 = doc.createElement('div');
+		d1.className = 'nr-export-divider';
+		body.appendChild(d1);
+
+		const sec = doc.createElement('div');
+		sec.className = 'nr-export-section';
+		sec.textContent = nrT('drawer.exportStatusesHeading');
+		body.appendChild(sec);
+
+		for (const status of statuses) {
+			addCheck(
+				status.label || status.id,
+				cfg.includeStatusIds.includes(status.id),
+				status.color,
+				async (on) => {
+					const optsObj = nrEnsureExportOptions(plugin);
+					const next = new Set(optsObj.includeStatusIds);
+					if (on) next.add(status.id);
+					else next.delete(status.id);
+					optsObj.includeStatusIds = Array.from(next);
+					await saveOpts();
+				}
+			);
+		}
+	}
+
+	const d2 = doc.createElement('div');
+	d2.className = 'nr-export-divider';
+	body.appendChild(d2);
+
+	addCheck(nrT('drawer.exportIncludeAiPrompt'), cfg.includeAiPrompt !== false, null, async (on) => {
+		nrEnsureExportOptions(plugin).includeAiPrompt = on;
+		await saveOpts();
+	});
+	const hint = doc.createElement('div');
+	hint.className = 'nr-export-hint';
+	hint.textContent = nrT('drawer.exportPromptHint');
+	body.appendChild(hint);
+
+	el.appendChild(body);
+
+	const foot = doc.createElement('div');
+	foot.className = 'nr-export-pop-foot';
+	const copyNowBtn = nrMakeIconLabelBtn(
+		doc,
+		'clipboard-copy',
+		nrT('drawer.exportCopyNow'),
+		'nr-btn nr-btn--primary nr-btn--wide'
+	);
+	copyNowBtn.addEventListener('click', (ev) => {
+		ev.preventDefault();
+		ev.stopPropagation();
+		nrCopyPendingList(plugin, view);
+		close();
+	});
+	foot.appendChild(copyNowBtn);
+	el.appendChild(foot);
+
+	doc.body.appendChild(el);
+	const rect = anchorEl && anchorEl.isConnected && typeof anchorEl.getBoundingClientRect === 'function'
+		? anchorEl.getBoundingClientRect()
+		: { left: (win.innerWidth || 1024) - 240, right: (win.innerWidth || 1024) - 16, top: (win.innerHeight || 768) - 44, bottom: (win.innerHeight || 768) - 16, width: 224, height: 28 };
+	nrPlaceFloating(el, rect, doc, win, { prefer: 'above', gap: 6, align: 'end', naturalWidth: false });
+
+	unbind = nrBindDismiss(doc, el, close);
+	nrActiveExportPopover = { el, view, close };
+	nrSyncExportBtnState(plugin, view);
+	return { el, close };
+}
+
+function nrToggleExportOptionsPopover(plugin, view, anchorEl) {
+	if (nrIsExportPopoverOpenFor(view)) {
+		nrCloseExportPopover();
+		return;
+	}
+	nrOpenExportOptionsPopover(plugin, view, anchorEl);
+}
+
+function nrCollectExportData(plugin, value, cfg) {
+	const opts = cfg || nrGetExportOptions(plugin);
+	const includeMemo = opts.includeMemo !== false;
+	const includeComments = opts.includeComments !== false;
+	const statusSet = new Set(Array.isArray(opts.includeStatusIds) ? opts.includeStatusIds : []);
 	const memo = includeMemo ? String(value.noteMemo || '').trim() : '';
 	const items = [];
 	const seenBlock = new Set();
 
-	// 1) 若勾选了「无备注状态」，沿用最外层待处理口径收集对应状态段落
-	if (statusSet.size > 0) {
-		for (const item of nrCollectTodoItems(value)) {
-			if (item.kind !== 'block') continue;
-			const eff = value.effective && value.effective[item.nodeIndex];
-			if (eff && eff.statusId && statusSet.has(eff.statusId)) {
-				items.push(item);
-				seenBlock.add(item.nodeIndex);
+	// 1) 按勾选的状态收集段落（支持全部状态，含「确认」与自定义状态）。
+	//    若父节点已被列入且状态相同，折叠继承它的子孙节点，避免导出刷屏；
+	//    若子节点被单独覆盖为另一个勾选状态，仍会单独列出。
+	if (statusSet.size > 0 && Array.isArray(value.nodes)) {
+		const listedByStatus = new Map();
+		const hasSameStatusAncestor = (i, statusId) => {
+			let p = value.nodes[i].parentIndex;
+			let guard = 0;
+			while (p !== null && p !== undefined && guard++ < 5000) {
+				if (listedByStatus.get(p) === statusId) return true;
+				p = value.nodes[p].parentIndex;
 			}
+			return false;
+		};
+		for (let i = 0; i < value.nodes.length; i++) {
+			const eff = value.effective && value.effective[i];
+			if (!eff || !eff.statusId || !statusSet.has(eff.statusId)) continue;
+			if (hasSameStatusAncestor(i, eff.statusId)) continue;
+			listedByStatus.set(i, eff.statusId);
+			seenBlock.add(i);
+			items.push({ kind: 'block', id: null, nodeIndex: i, startLine: value.nodes[i].startLine });
 		}
 	}
 
@@ -6932,11 +7201,16 @@ function nrCollectAiExportData(plugin, value) {
 }
 
 function nrBuildPendingMarkdown(plugin, view, value, opts) {
-	const forAi = !!(opts && opts.forAi);
+	const cfg = nrGetExportOptions(plugin, opts);
+	const forAi = !!cfg.includeAiPrompt;
 	const sourcePath = plugin && typeof plugin.currentSourcePath === 'function' ? plugin.currentSourcePath(view) : '';
 	const lines = [];
 	if (forAi) {
-		lines.push(nrT('export.aiIntro'));
+		const customTpl =
+			plugin && plugin.settings && typeof plugin.settings.aiPromptTemplate === 'string'
+				? plugin.settings.aiPromptTemplate.trim()
+				: '';
+		lines.push(customTpl || nrT('export.aiIntro'));
 		lines.push('');
 		lines.push(nrT('export.aiTargetFile', { path: sourcePath || plugin.currentBasename(view) }));
 		if (sourcePath && plugin && plugin.store && typeof plugin.store.pathFor === 'function') {
@@ -6949,9 +7223,7 @@ function nrBuildPendingMarkdown(plugin, view, value, opts) {
 		lines.push(nrT('export.fileLine', { path: sourcePath }));
 	}
 	lines.push('');
-	const exportData = forAi
-		? nrCollectAiExportData(plugin, value)
-		: { memo: String(value.noteMemo || '').trim(), items: nrCollectTodoItems(value) };
+	const exportData = nrCollectExportData(plugin, value, cfg);
 	const memo = exportData.memo;
 	const items = exportData.items;
 	if (!memo && !items.length) {
@@ -6982,7 +7254,7 @@ function nrBuildPendingMarkdown(plugin, view, value, opts) {
 			lines.push(
 				`- **L${node.startLine + 1}** ${status ? `[${status.label}]` : nrT('export.unmarkedTag')} ${nrTruncate(node.rawHeadLine.trim(), 120)}`
 			);
-			if (mark && mark.note) {
+			if (cfg.includeComments && mark && mark.note) {
 				lines.push(`  > ${node.rawHeadLine.trim()}`);
 				for (const line of String(mark.note).split('\n')) lines.push(`  ${line}`);
 			}
@@ -7020,13 +7292,11 @@ function nrBuildPendingMarkdown(plugin, view, value, opts) {
 function nrCopyPendingList(plugin, view, opts) {
 	const value = nrViewState(view);
 	if (!value) return;
-	const forAi = !!(opts && opts.forAi);
-	if (forAi) {
-		const { memo, items } = nrCollectAiExportData(plugin, value);
-		if (!memo && !items.length) {
-			new Notice(nrT('export.aiEmptyNotice'), 3500);
-			return;
-		}
+	const cfg = nrGetExportOptions(plugin, opts);
+	const { memo, items } = nrCollectExportData(plugin, value, cfg);
+	if (!memo && !items.length) {
+		new Notice(nrT('export.emptyNotice'), 3500);
+		return;
 	}
 	const md = nrBuildPendingMarkdown(plugin, view, value, opts);
 	const { doc, win } = nrGetDomEnv(view.contentEl);
@@ -7034,7 +7304,7 @@ function nrCopyPendingList(plugin, view, opts) {
 		md,
 		doc,
 		win,
-		() => new Notice(nrT(forAi ? 'export.aiCopied' : 'export.copied'), 3000),
+		() => new Notice(nrT(cfg.includeAiPrompt ? 'export.aiCopied' : 'export.copied'), 3000),
 		() => new Notice(nrT('export.copyFailed'))
 	);
 }
@@ -7290,58 +7560,31 @@ class NrSettingsTab extends PluginSettingTab {
 		});
 		dataActions.appendChild(copyAiBtn);
 
-		new Setting(containerEl)
-			.setName(nrT('settings.aiExportName'))
-			.setDesc(nrT('settings.aiExportDesc'));
-		const aiChecks = containerEl.createDiv({ cls: 'nr-settings-checks' });
-		const ensureAiCfg = () => {
-			if (!this.plugin.settings.aiExport || typeof this.plugin.settings.aiExport !== 'object') {
-				this.plugin.settings.aiExport = { includeMemo: true, includeComments: true, includeStatusIds: [] };
-			}
-			if (!Array.isArray(this.plugin.settings.aiExport.includeStatusIds)) {
-				this.plugin.settings.aiExport.includeStatusIds = [];
-			}
-			return this.plugin.settings.aiExport;
-		};
-		const addCheck = (labelText, checked, dotColor, onToggle) => {
-			const wrap = aiChecks.createEl('label', { cls: 'nr-settings-check' });
-			const input = wrap.createEl('input', { type: 'checkbox' });
-			input.checked = !!checked;
-			input.addEventListener('change', async () => {
-				await onToggle(input.checked);
-			});
-			if (dotColor) {
-				const dot = wrap.createSpan({ cls: 'nr-badge-dot' });
-				dot.style.setProperty('--nr-color', dotColor);
-				dot.setAttribute('aria-hidden', 'true');
-			}
-			wrap.createSpan({ text: labelText });
-		};
-		const aiCfg = ensureAiCfg();
-		addCheck(nrT('settings.aiExportMemo'), aiCfg.includeMemo !== false, null, async (on) => {
-			ensureAiCfg().includeMemo = on;
+		const promptSetting = new Setting(containerEl)
+			.setName(nrT('settings.aiPromptName'))
+			.setDesc(nrT('settings.aiPromptDesc'));
+		const promptWrap = containerEl.createDiv({ cls: 'nr-settings-prompt-wrap' });
+		const promptArea = promptWrap.createEl('textarea', { cls: 'nr-settings-textarea' });
+		promptArea.rows = 4;
+		promptArea.spellcheck = false;
+		const defaultPrompt = nrT('export.aiIntro');
+		promptArea.value =
+			typeof this.plugin.settings.aiPromptTemplate === 'string' && this.plugin.settings.aiPromptTemplate.trim()
+				? this.plugin.settings.aiPromptTemplate
+				: defaultPrompt;
+		promptArea.addEventListener('change', async () => {
+			const val = String(promptArea.value || '').trim();
+			this.plugin.settings.aiPromptTemplate = !val || val === defaultPrompt.trim() ? '' : val;
 			await this.plugin.saveSettings();
 		});
-		addCheck(nrT('settings.aiExportComments'), aiCfg.includeComments !== false, null, async (on) => {
-			ensureAiCfg().includeComments = on;
+		const resetPromptBtn = nrMakeIconLabelBtn(doc, 'rotate-ccw', nrT('settings.aiPromptReset'), 'nr-btn nr-btn--ghost');
+		resetPromptBtn.addEventListener('click', async () => {
+			this.plugin.settings.aiPromptTemplate = '';
+			promptArea.value = nrT('export.aiIntro');
 			await this.plugin.saveSettings();
+			new Notice(nrT('settings.aiPromptResetNotice'), 2000);
 		});
-		for (const status of this.plugin.settings.statuses) {
-			if (status.countsAsDone) continue;
-			addCheck(
-				nrT('settings.aiExportStatusOnly', { label: status.label }),
-				aiCfg.includeStatusIds.includes(status.id),
-				status.color,
-				async (on) => {
-					const cfg = ensureAiCfg();
-					const next = new Set(cfg.includeStatusIds);
-					if (on) next.add(status.id);
-					else next.delete(status.id);
-					cfg.includeStatusIds = Array.from(next);
-					await this.plugin.saveSettings();
-				}
-			);
-		}
+		promptSetting.controlEl.appendChild(resetPromptBtn);
 
 		new Setting(containerEl).setName(nrT('settings.headingHotkeys')).setHeading();
 		const help = containerEl.createDiv({ cls: 'nr-settings-keys' });
@@ -7603,6 +7846,7 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			this.app.workspace.on('active-leaf-change', () => {
 				nrCloseActivePopover();
 				nrCloseClearDialog();
+				nrCloseExportPopover();
 				this.scheduleSyncAll();
 			})
 		);
@@ -7610,6 +7854,7 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			this.app.workspace.on('file-open', () => {
 				nrCloseActivePopover();
 				nrCloseClearDialog();
+				nrCloseExportPopover();
 				this.scheduleSyncAll();
 			})
 		);
@@ -7685,6 +7930,7 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		nrHideSelectionToolbar();
 		nrCloseActivePopover();
 		nrCloseClearDialog();
+		nrCloseExportPopover();
 		if (this.store) {
 			for (const path of Array.from(this.store.timers.keys())) this.store.flush(path);
 		}
@@ -7762,14 +8008,22 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		if (typeof merged.preserveScrollOnExternalEdit !== 'boolean') {
 			merged.preserveScrollOnExternalEdit = true;
 		}
-		const rawAi = raw.aiExport && typeof raw.aiExport === 'object' ? raw.aiExport : {};
-		merged.aiExport = {
-			includeMemo: rawAi.includeMemo !== false,
-			includeComments: rawAi.includeComments !== false,
-			includeStatusIds: Array.isArray(rawAi.includeStatusIds)
-				? rawAi.includeStatusIds.filter((x) => typeof x === 'string' && x)
+		const rawExport =
+			raw.exportOptions && typeof raw.exportOptions === 'object'
+				? raw.exportOptions
+				: raw.aiExport && typeof raw.aiExport === 'object'
+				? raw.aiExport
+				: {};
+		merged.exportOptions = {
+			includeMemo: rawExport.includeMemo !== false,
+			includeComments: rawExport.includeComments !== false,
+			includeStatusIds: Array.isArray(rawExport.includeStatusIds)
+				? rawExport.includeStatusIds.filter((x) => typeof x === 'string' && x)
 				: [],
+			includeAiPrompt: rawExport.includeAiPrompt !== false,
 		};
+		merged.aiPromptTemplate = typeof raw.aiPromptTemplate === 'string' ? raw.aiPromptTemplate : '';
+		delete merged.aiExport;
 		this.settings = merged;
 	}
 
@@ -9819,9 +10073,9 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		});
 
 		this.addCommand({
-			id: 'copy-for-ai',
-			name: nrT('cmd.copyForAi'),
-			callback: withSourceView((view) => nrCopyPendingList(this, view, { forAi: true })),
+			id: 'copy-export',
+			name: nrT('cmd.copyExport'),
+			callback: withSourceView((view) => nrCopyPendingList(this, view)),
 		});
 
 		this.addCommand({

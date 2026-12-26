@@ -249,58 +249,31 @@ class NrSettingsTab extends PluginSettingTab {
 		});
 		dataActions.appendChild(copyAiBtn);
 
-		new Setting(containerEl)
-			.setName(nrT('settings.aiExportName'))
-			.setDesc(nrT('settings.aiExportDesc'));
-		const aiChecks = containerEl.createDiv({ cls: 'nr-settings-checks' });
-		const ensureAiCfg = () => {
-			if (!this.plugin.settings.aiExport || typeof this.plugin.settings.aiExport !== 'object') {
-				this.plugin.settings.aiExport = { includeMemo: true, includeComments: true, includeStatusIds: [] };
-			}
-			if (!Array.isArray(this.plugin.settings.aiExport.includeStatusIds)) {
-				this.plugin.settings.aiExport.includeStatusIds = [];
-			}
-			return this.plugin.settings.aiExport;
-		};
-		const addCheck = (labelText, checked, dotColor, onToggle) => {
-			const wrap = aiChecks.createEl('label', { cls: 'nr-settings-check' });
-			const input = wrap.createEl('input', { type: 'checkbox' });
-			input.checked = !!checked;
-			input.addEventListener('change', async () => {
-				await onToggle(input.checked);
-			});
-			if (dotColor) {
-				const dot = wrap.createSpan({ cls: 'nr-badge-dot' });
-				dot.style.setProperty('--nr-color', dotColor);
-				dot.setAttribute('aria-hidden', 'true');
-			}
-			wrap.createSpan({ text: labelText });
-		};
-		const aiCfg = ensureAiCfg();
-		addCheck(nrT('settings.aiExportMemo'), aiCfg.includeMemo !== false, null, async (on) => {
-			ensureAiCfg().includeMemo = on;
+		const promptSetting = new Setting(containerEl)
+			.setName(nrT('settings.aiPromptName'))
+			.setDesc(nrT('settings.aiPromptDesc'));
+		const promptWrap = containerEl.createDiv({ cls: 'nr-settings-prompt-wrap' });
+		const promptArea = promptWrap.createEl('textarea', { cls: 'nr-settings-textarea' });
+		promptArea.rows = 4;
+		promptArea.spellcheck = false;
+		const defaultPrompt = nrT('export.aiIntro');
+		promptArea.value =
+			typeof this.plugin.settings.aiPromptTemplate === 'string' && this.plugin.settings.aiPromptTemplate.trim()
+				? this.plugin.settings.aiPromptTemplate
+				: defaultPrompt;
+		promptArea.addEventListener('change', async () => {
+			const val = String(promptArea.value || '').trim();
+			this.plugin.settings.aiPromptTemplate = !val || val === defaultPrompt.trim() ? '' : val;
 			await this.plugin.saveSettings();
 		});
-		addCheck(nrT('settings.aiExportComments'), aiCfg.includeComments !== false, null, async (on) => {
-			ensureAiCfg().includeComments = on;
+		const resetPromptBtn = nrMakeIconLabelBtn(doc, 'rotate-ccw', nrT('settings.aiPromptReset'), 'nr-btn nr-btn--ghost');
+		resetPromptBtn.addEventListener('click', async () => {
+			this.plugin.settings.aiPromptTemplate = '';
+			promptArea.value = nrT('export.aiIntro');
 			await this.plugin.saveSettings();
+			new Notice(nrT('settings.aiPromptResetNotice'), 2000);
 		});
-		for (const status of this.plugin.settings.statuses) {
-			if (status.countsAsDone) continue;
-			addCheck(
-				nrT('settings.aiExportStatusOnly', { label: status.label }),
-				aiCfg.includeStatusIds.includes(status.id),
-				status.color,
-				async (on) => {
-					const cfg = ensureAiCfg();
-					const next = new Set(cfg.includeStatusIds);
-					if (on) next.add(status.id);
-					else next.delete(status.id);
-					cfg.includeStatusIds = Array.from(next);
-					await this.plugin.saveSettings();
-				}
-			);
-		}
+		promptSetting.controlEl.appendChild(resetPromptBtn);
 
 		new Setting(containerEl).setName(nrT('settings.headingHotkeys')).setHeading();
 		const help = containerEl.createDiv({ cls: 'nr-settings-keys' });

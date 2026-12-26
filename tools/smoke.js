@@ -213,6 +213,9 @@ const smokeExports = `
 	nrRefreshTopbar,
 	nrRefreshDrawer,
 	nrSyncDrawerBottomInset,
+	nrCollectExportData,
+	nrOpenExportOptionsPopover,
+	nrCloseExportPopover,
 	nrBuildPendingMarkdown,
 	nrSetLocale,
 	nrGetLocale,
@@ -2479,7 +2482,7 @@ async function runPluginTests() {
 		S.nrRefreshDrawer(h.plugin, h.view);
 		const md = S.nrBuildPendingMarkdown(h.plugin, h.view, v);
 
-		assert(md.includes('Pending review items'), `导出标题未英文化：${md}`);
+		assert(md.includes('Review export'), `导出标题未英文化：${md}`);
 		assert(!/[\u4e00-\u9fff]/.test(md), `导出清单不应含中文：${md}`);
 
 		const tabs = h.view.__nrShell.drawerInner.children.find((c) => c.className === 'nr-drawer-tabs');
@@ -3178,13 +3181,15 @@ async function runPluginTests() {
 
 		const foot = h.view.__nrShell.drawerInner.children.find((c) => c.className === 'nr-drawer-foot');
 		assert(foot, '抽屉底部应存在导出栏');
+		const split = foot.children.find((c) => c.className === 'nr-export-split');
+		assert(split, '抽屉底部应为一体式分段导出按钮');
 		assert(
-			foot.children.some((b) => b.getAttribute('data-act') === 'copy-ai'),
-			'抽屉底部应提供「复制给 AI」按钮'
+			split.children.some((b) => b.getAttribute('data-act') === 'copy-export'),
+			'分段按钮应包含「复制导出」主按钮'
 		);
 		assert(
-			foot.children.some((b) => b.getAttribute('data-act') === 'copy'),
-			'抽屉底部应保留清单复制按钮'
+			split.children.some((b) => b.getAttribute('data-act') === 'export-menu'),
+			'分段按钮应包含选项展开箭头按钮'
 		);
 	});
 
@@ -3234,24 +3239,54 @@ async function runPluginTests() {
 		assertEq(files.has(idxPath), false, '全部清空后应删除空 index.json');
 	});
 
-	check('nrBuildPendingMarkdown({ forAi: true }) 按设置过滤整篇备忘、批注与无备注状态', () => {
+	check('nrBuildPendingMarkdown 统一导出支持全部状态折叠、自定义 AI 提示词与选项切换', () => {
 		const h = makePluginHarness(text, 0, 0);
 		h.plugin.manifest = { id: 'marginalia-review', dir: 'plugins/marginalia-review' };
 		h.plugin.store = new S.NrReviewStore(h.plugin);
-		h.plugin.settings.aiExport = { includeMemo: true, includeComments: true, includeStatusIds: [] };
+		h.plugin.settings.statuses = [
+			{ id: 'confirmed', label: 'Confirmed', color: '#10b981', icon: 'check', countsAsDone: true },
+			{ id: 'pending', label: 'Pending', color: '#f59e0b', icon: 'clock', countsAsDone: false },
+			{ id: 'issue', label: 'Issue', color: '#ef4444', icon: 'alert-circle', countsAsDone: false },
+			{ id: 'verify', label: 'Verify', color: '#3b82f6', icon: 'help-circle', countsAsDone: false },
+		];
+		h.plugin.settings.exportOptions = {
+			includeMemo: true,
+			includeComments: true,
+			includeStatusIds: [],
+			includeAiPrompt: true,
+		};
+		h.plugin.settings.aiPromptTemplate = '';
 		h.view.file = { path: '350-Research/paper.md', basename: 'paper', extension: 'md' };
 		const baseVal = h.cm.state.field(S.nrStateField);
 		const h2s = baseVal.nodes.filter((n) => n.type === 'heading' && n.headingLevel === 2);
+		const childNode = baseVal.nodes.find((n) => n.parentIndex === h2s[0].index);
 		h.patch({
 			enabled: true,
 			noteMemo: 'Tighten the intro',
+			statuses: h.plugin.settings.statuses,
 			marks: [
+				{
+					id: 'bm_confirmed_h2',
+					statusId: 'confirmed',
+					note: '',
+					resolved: false,
+					startLine: h2s[0].startLine,
+					blockType: 'heading',
+				},
+				{
+					id: 'bm_child_override',
+					statusId: 'verify',
+					note: '',
+					resolved: false,
+					startLine: childNode.startLine,
+					blockType: childNode.type,
+				},
 				{
 					id: 'bm_ai',
 					statusId: 'issue',
 					note: 'Verify equation (2)',
 					resolved: false,
-					startLine: h2s[0].startLine,
+					startLine: h2s[2].startLine,
 					blockType: 'heading',
 				},
 				{
@@ -3267,37 +3302,125 @@ async function runPluginTests() {
 		});
 		const v = h.cm.state.field(S.nrStateField);
 
-		// 默认：包含整篇备忘与有备注段落，排除无备注的「待定」进度标记
+		// 默认：包含整篇备忘、有备注段落与默认 AI 提示词，排除无备注状态
 		S.nrSetLocale('en');
-		const enAi = S.nrBuildPendingMarkdown(h.plugin, h.view, v, { forAi: true });
-		assert(enAi.includes('Please revise the note below'), '英文 AI 模式缺少修订指令');
+		const enAi = S.nrBuildPendingMarkdown(h.plugin, h.view, v);
+		assert(enAi.includes('Please revise the note below'), '英文默认 AI 模式缺少修订指令');
 		assert(enAi.includes('350-Research/paper.md'), '英文 AI 模式缺少目标文件路径');
 		assert(enAi.includes(h.plugin.store.pathFor('350-Research/paper.md')), '英文 AI 模式缺少 JSON 参考路径');
 		assert(enAi.includes('Tighten the intro'), '应包含整篇备忘');
 		assert(enAi.includes('Verify equation (2)'), '应包含带文字的段落备注');
-		assertEq(enAi.includes('[Pending]'), false, '默认不应把无备注的 Pending 发给 AI');
+		assertEq(enAi.includes('[Pending]'), false, '默认不应把无备注的 Pending 导出');
+		assertEq(enAi.includes('[Confirmed]'), false, '默认不应导出 Confirmed');
 
-		// 勾选 pending 后：无备注的 Pending 也应包含
-		h.plugin.settings.aiExport.includeStatusIds = ['pending'];
-		const enWithPending = S.nrBuildPendingMarkdown(h.plugin, h.view, v, { forAi: true });
-		assert(enWithPending.includes('[Pending]'), '勾选后应包含无备注的 Pending');
+		// 自定义 AI 提示词
+		h.plugin.settings.aiPromptTemplate = 'CUSTOM PROMPT HEADER';
+		const enCustomPrompt = S.nrBuildPendingMarkdown(h.plugin, h.view, v);
+		assert(enCustomPrompt.startsWith('CUSTOM PROMPT HEADER'), '应优先使用自定义 AI 提示词');
+		h.plugin.settings.aiPromptTemplate = '';
 
-		// 取消勾选整篇备忘后：不应输出 Note memo
-		h.plugin.settings.aiExport.includeMemo = false;
-		const enNoMemo = S.nrBuildPendingMarkdown(h.plugin, h.view, v, { forAi: true });
-		assertEq(enNoMemo.includes('Tighten the intro'), false, '取消勾选后不应包含整篇备忘');
+		// 勾选全部 4 类状态（含 countsAsDone confirmed 与自定义 verify），验证折叠继承但保留子级覆盖
+		h.plugin.settings.exportOptions.includeStatusIds = ['confirmed', 'pending', 'verify'];
+		const collected = S.nrCollectExportData(h.plugin, v, h.plugin.settings.exportOptions);
+		const blockNodes = collected.items.filter((it) => it.kind === 'block').map((it) => it.nodeIndex);
+		assert(blockNodes.includes(h2s[0].index), '应包含已勾选的 Confirmed 标题');
+		assert(blockNodes.includes(childNode.index), '子级覆盖为 Verify 后仍应单独列出');
+		assert(blockNodes.includes(h2s[1].index), '应包含 Pending 标题');
 
+		// 关闭备注但保留状态时，不输出备注文字
+		h.plugin.settings.exportOptions.includeComments = false;
+		h.plugin.settings.exportOptions.includeStatusIds = ['pending'];
+		const statusOnlyMd = S.nrBuildPendingMarkdown(h.plugin, h.view, v);
+		assert(statusOnlyMd.includes('[Pending]'));
+		assertEq(statusOnlyMd.includes('Verify equation (2)'), false, '关闭备注后不应导出段落备注');
+
+		// 关闭整篇备忘与 AI 提示词：输出纯净列表并附带文件引用行
 		S.nrSetLocale('zh');
-		h.plugin.settings.aiExport = { includeMemo: true, includeComments: true, includeStatusIds: [] };
-		const zhAi = S.nrBuildPendingMarkdown(h.plugin, h.view, v, { forAi: true });
-		assert(zhAi.includes('请根据以下审阅意见修订'), '中文 AI 模式缺少修订指令');
-		assert(zhAi.includes('350-Research/paper.md'), '中文 AI 模式缺少目标文件路径');
-		assert(zhAi.includes(h.plugin.store.pathFor('350-Research/paper.md')), '中文 AI 模式缺少 JSON 参考路径');
-		assertEq(zhAi.includes('[待定]'), false, '中文默认也不应把无备注的待定发给 AI');
+		h.plugin.settings.exportOptions = {
+			includeMemo: false,
+			includeComments: true,
+			includeStatusIds: ['pending'],
+			includeAiPrompt: false,
+		};
+		const plainZh = S.nrBuildPendingMarkdown(h.plugin, h.view, v);
+		assertEq(plainZh.includes('请根据以下审阅意见修订'), false, '关闭 AI 提示词后不应包含提示词');
+		assert(plainZh.includes('> 文件：`350-Research/paper.md`'), '无 AI 提示词模式应附带文件路径');
+		assertEq(plainZh.includes('Tighten the intro'), false, '关闭整篇备忘后不应输出');
+		assert(plainZh.includes('[Pending]'));
+	});
 
-		const normalMd = S.nrBuildPendingMarkdown(h.plugin, h.view, v);
-		assert(normalMd.includes('> 文件：`350-Research/paper.md`'), '普通导出应附带文件路径');
-		assert(normalMd.includes('[Pending]'), '普通待处理清单应继续保留无备注的待定状态');
+	await checkAsync('nrOpenExportOptionsPopover 动态渲染全部状态并实时持久化选项', async () => {
+		const doc = {
+			activeElement: null,
+			listeners: {},
+			addEventListener(type, fn) { (this.listeners[type] || (this.listeners[type] = [])).push(fn); },
+			removeEventListener(type, fn) {
+				const list = this.listeners[type] || [];
+				const at = list.indexOf(fn);
+				if (at >= 0) list.splice(at, 1);
+			},
+			createElement(tag) {
+				const el = makeFakeEl(doc);
+				el.tagName = String(tag || 'div').toUpperCase();
+				el.contains = (t) => t === el || el.children.some((c) => c === t || (c.contains && c.contains(t)));
+				el.querySelectorAll = () => [];
+				el.querySelector = () => null;
+				return el;
+			},
+			body: null,
+		};
+		doc.body = doc.createElement('body');
+		doc.defaultView = { innerWidth: 1024, innerHeight: 768 };
+
+		const h = makePluginHarness(text, 0, 0);
+		h.plugin.settings.statuses = [
+			{ id: 'confirmed', label: 'Confirmed', color: '#10b981', icon: 'check', countsAsDone: true },
+			{ id: 'pending', label: 'Pending', color: '#f59e0b', icon: 'clock', countsAsDone: false },
+			{ id: 'issue', label: 'Issue', color: '#ef4444', icon: 'alert-circle', countsAsDone: false },
+			{ id: 'custom4', label: 'Idea', color: '#8b5cf6', icon: 'sparkles', countsAsDone: false },
+		];
+		h.plugin.settings.exportOptions = { includeMemo: true, includeComments: true, includeStatusIds: [], includeAiPrompt: true };
+		let saves = 0;
+		h.plugin.saveSettings = async () => { saves += 1; };
+
+		const anchor = doc.createElement('button');
+		anchor.isConnected = true;
+		const pop = S.nrOpenExportOptionsPopover(h.plugin, h.view, anchor);
+		const body = pop.el.children.find((c) => c.className === 'nr-export-body');
+		const rows = body.children.filter((c) => c.className === 'nr-export-check');
+		// 1 memo + 1 comments + 4 statuses + 1 AI prompt = 7 checkboxes
+		assertEq(rows.length, 7, '应动态渲染 4 个自定义状态共 7 个勾选项');
+
+		// 勾选第 4 个自定义状态 Idea 与取消 AI 提示词
+		const ideaInput = rows[5].children[0];
+		ideaInput.checked = true;
+		ideaInput.fire('change');
+		const aiInput = rows[6].children[0];
+		aiInput.checked = false;
+		aiInput.fire('change');
+		await tick();
+
+		assertEq(h.plugin.settings.exportOptions.includeStatusIds, ['custom4']);
+		assertEq(h.plugin.settings.exportOptions.includeAiPrompt, false);
+		assertEq(saves, 2);
+		S.nrCloseExportPopover();
+	});
+
+	await checkAsync('loadSettings 迁移旧 aiExport 到 exportOptions 并保留 aiPromptTemplate', async () => {
+		const h = makePluginHarness(text, 0, 0);
+		h.plugin.loadData = async () => ({
+			aiExport: { includeMemo: false, includeComments: true, includeStatusIds: ['issue'] },
+			aiPromptTemplate: 'My custom prompt',
+		});
+		await h.plugin.loadSettings();
+		assertEq(h.plugin.settings.exportOptions, {
+			includeMemo: false,
+			includeComments: true,
+			includeStatusIds: ['issue'],
+			includeAiPrompt: true,
+		});
+		assertEq(h.plugin.settings.aiPromptTemplate, 'My custom prompt');
+		assertEq('aiExport' in h.plugin.settings, false);
 	});
 }
 

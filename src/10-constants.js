@@ -77,12 +77,14 @@ const NR_DEFAULT_SETTINGS = {
 	memoCustomPos: null,
 	/** 外部改写文档后，是否把阅读位置恢复到原来的段落 */
 	preserveScrollOnExternalEdit: true,
-	/** 「复制给 AI」包含的范围：默认只发整篇备忘与带文字的备注/批注，不发无备注的进度状态 */
-	aiExport: {
+	/** 「复制导出」默认选项与自定义 AI 提示词（留空则使用当前语言内置默认） */
+	exportOptions: {
 		includeMemo: true,
 		includeComments: true,
 		includeStatusIds: [],
+		includeAiPrompt: true,
 	},
+	aiPromptTemplate: '',
 };
 
 /** 运行时桥：CM6 扩展在纯函数里无法直接拿到插件实例，用单例登记。 */

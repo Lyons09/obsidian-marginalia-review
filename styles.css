@@ -1825,6 +1825,102 @@ body.nr-resizing-drawer * {
 	flex: 1 1 auto;
 }
 
+.nr-export-split {
+	display: flex;
+	align-items: stretch;
+	width: 100%;
+	min-width: 0;
+}
+
+.nr-drawer button.nr-export-main {
+	flex: 1 1 auto;
+	min-width: 0;
+	border-top-right-radius: 0;
+	border-bottom-right-radius: 0;
+}
+
+.nr-drawer button.nr-export-caret {
+	flex: 0 0 28px;
+	width: 28px;
+	padding: 0;
+	margin-left: -1px;
+	border-top-left-radius: 0;
+	border-bottom-left-radius: 0;
+	color: var(--text-muted);
+}
+
+.nr-drawer button.nr-export-caret svg {
+	width: 13px;
+	height: 13px;
+}
+
+.nr-drawer button.nr-export-caret.is-active {
+	background-color: var(--background-modifier-hover);
+	color: var(--interactive-accent);
+	border-color: var(--interactive-accent);
+	z-index: 1;
+}
+
+.nr-export-popover {
+	width: 244px;
+	padding: 10px 11px;
+}
+
+.nr-export-body {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+}
+
+.nr-export-section {
+	margin: 2px 0 2px;
+	font-size: var(--nr-fs-xs);
+	font-weight: 600;
+	color: var(--text-faint);
+}
+
+.nr-export-divider {
+	height: 1px;
+	margin: 5px 0;
+	background-color: var(--nr-border);
+}
+
+.nr-export-check {
+	display: flex;
+	align-items: center;
+	gap: 7px;
+	padding: 4px 5px;
+	border-radius: var(--nr-radius-sm);
+	font-size: var(--nr-fs-sm);
+	color: var(--text-normal);
+	cursor: pointer;
+	user-select: none;
+	transition: background-color var(--nr-fast);
+}
+
+.nr-export-check:hover {
+	background-color: var(--nr-hover);
+}
+
+.nr-export-check input[type='checkbox'] {
+	margin: 0;
+	flex-shrink: 0;
+	cursor: pointer;
+}
+
+.nr-export-hint {
+	padding-left: 24px;
+	font-size: var(--nr-fs-xs);
+	color: var(--text-faint);
+	line-height: 1.4;
+}
+
+.nr-export-pop-foot {
+	margin-top: 8px;
+	padding-top: 8px;
+	border-top: 1px solid var(--nr-border);
+}
+
 /* ---- 整篇备忘置顶卡片 ---- */
 
 .nr-memo-card {
@@ -2442,6 +2538,31 @@ body.is-mobile .nr-card-actions {
 	margin-top: 4px;
 }
 
+.nr-settings-prompt-wrap {
+	margin: 4px 0 14px;
+}
+
+.nr-settings-textarea {
+	width: 100%;
+	min-height: 82px;
+	padding: 8px 10px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--nr-radius-md);
+	background-color: var(--background-primary);
+	color: var(--text-normal);
+	font-family: var(--font-text);
+	font-size: var(--nr-fs-md);
+	line-height: 1.5;
+	resize: vertical;
+	box-sizing: border-box;
+}
+
+.nr-settings-textarea:focus {
+	outline: none;
+	border-color: var(--interactive-accent);
+	box-shadow: var(--nr-input-focus-shadow);
+}
+
 .nr-settings-checks {
 	display: flex;
 	flex-wrap: wrap;
@@ -2513,6 +2634,7 @@ body.is-mobile .nr-card-actions {
 	.nr-inline-bar button.nr-tip-btn,
 	.nr-drawer button.nr-card-btn,
 	.nr-drawer button.nr-drawer-close,
+	.nr-drawer button.nr-export-caret,
 	.nr-popover button.nr-popover-x {
 		min-width: 36px;
 		min-height: 36px;

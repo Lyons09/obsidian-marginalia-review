@@ -31,6 +31,7 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			this.app.workspace.on('active-leaf-change', () => {
 				nrCloseActivePopover();
 				nrCloseClearDialog();
+				nrCloseExportPopover();
 				this.scheduleSyncAll();
 			})
 		);
@@ -38,6 +39,7 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			this.app.workspace.on('file-open', () => {
 				nrCloseActivePopover();
 				nrCloseClearDialog();
+				nrCloseExportPopover();
 				this.scheduleSyncAll();
 			})
 		);
@@ -113,6 +115,7 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		nrHideSelectionToolbar();
 		nrCloseActivePopover();
 		nrCloseClearDialog();
+		nrCloseExportPopover();
 		if (this.store) {
 			for (const path of Array.from(this.store.timers.keys())) this.store.flush(path);
 		}
@@ -190,14 +193,22 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		if (typeof merged.preserveScrollOnExternalEdit !== 'boolean') {
 			merged.preserveScrollOnExternalEdit = true;
 		}
-		const rawAi = raw.aiExport && typeof raw.aiExport === 'object' ? raw.aiExport : {};
-		merged.aiExport = {
-			includeMemo: rawAi.includeMemo !== false,
-			includeComments: rawAi.includeComments !== false,
-			includeStatusIds: Array.isArray(rawAi.includeStatusIds)
-				? rawAi.includeStatusIds.filter((x) => typeof x === 'string' && x)
+		const rawExport =
+			raw.exportOptions && typeof raw.exportOptions === 'object'
+				? raw.exportOptions
+				: raw.aiExport && typeof raw.aiExport === 'object'
+				? raw.aiExport
+				: {};
+		merged.exportOptions = {
+			includeMemo: rawExport.includeMemo !== false,
+			includeComments: rawExport.includeComments !== false,
+			includeStatusIds: Array.isArray(rawExport.includeStatusIds)
+				? rawExport.includeStatusIds.filter((x) => typeof x === 'string' && x)
 				: [],
+			includeAiPrompt: rawExport.includeAiPrompt !== false,
 		};
+		merged.aiPromptTemplate = typeof raw.aiPromptTemplate === 'string' ? raw.aiPromptTemplate : '';
+		delete merged.aiExport;
 		this.settings = merged;
 	}
 
@@ -2247,9 +2258,9 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		});
 
 		this.addCommand({
-			id: 'copy-for-ai',
-			name: nrT('cmd.copyForAi'),
-			callback: withSourceView((view) => nrCopyPendingList(this, view, { forAi: true })),
+			id: 'copy-export',
+			name: nrT('cmd.copyExport'),
+			callback: withSourceView((view) => nrCopyPendingList(this, view)),
 		});
 
 		this.addCommand({

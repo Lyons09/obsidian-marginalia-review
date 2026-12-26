@@ -499,6 +499,9 @@ const NR_I18N = {
 		'drawer.exportPromptHint': 'Defaults to AI prompt · edit in Settings',
 		'drawer.exportEditPrompt': 'Edit prompt in Settings',
 		'drawer.exportCopyNow': 'Copy now',
+		'drawer.copySummaryPrefix': 'Will copy: {items}',
+		'drawer.copySummaryWithPrompt': '{items} (+ prompt)',
+		'drawer.copySummaryEmpty': 'No content selected — open options to choose',
 
 		// Clear dialog
 		'dialog.clearTitle': 'Clear review marks',
@@ -791,6 +794,9 @@ const NR_I18N = {
 		'drawer.exportPromptHint': '默认给 AI，可在设置中自定义',
 		'drawer.exportEditPrompt': '在设置中编辑提示词',
 		'drawer.exportCopyNow': '立即复制',
+		'drawer.copySummaryPrefix': '将复制：{items}',
+		'drawer.copySummaryWithPrompt': '{items}（附带前置提示词）',
+		'drawer.copySummaryEmpty': '未勾选任何内容，请点右侧箭头选择',
 
 		// 清除确认弹窗
 		'dialog.clearTitle': '清除审阅标记',
@@ -5152,6 +5158,11 @@ function nrOpenMemoPopover(opts) {
 	const head = doc.createElement('div');
 	head.className = 'nr-popover-head';
 	head.title = nrT('memo.dragHint');
+	const grip = doc.createElement('span');
+	grip.className = 'nr-memo-grip';
+	grip.setAttribute('aria-hidden', 'true');
+	nrMountIcon(grip, 'grip-vertical', '');
+	head.appendChild(grip);
 	const title = doc.createElement('span');
 	title.className = 'nr-popover-title';
 	title.id = titleId;
@@ -5290,10 +5301,20 @@ function nrOpenMemoPopover(opts) {
 
 	let activeResizeCleanup = null;
 	let activeDragCleanup = null;
+	let unbindWinResize = null;
 	let disposed = false;
 	const dispose = () => {
 		if (disposed) return;
 		disposed = true;
+		if (unbindWinResize) {
+			const off = unbindWinResize;
+			unbindWinResize = null;
+			try {
+				off();
+			} catch (e) {
+				/* 忽略 */
+			}
+		}
 		if (activeDragCleanup) {
 			const off = activeDragCleanup;
 			activeDragCleanup = null;
@@ -5497,9 +5518,8 @@ function nrOpenMemoPopover(opts) {
 
 		let lastLeft = startLeft;
 		let lastTop = startTop;
+		let dragging = false;
 
-		el.classList.add('is-dragging');
-		if (doc.body && doc.body.classList) doc.body.classList.add('nr-dragging-memo');
 		try {
 			if (head.setPointerCapture) head.setPointerCapture(ev.pointerId);
 		} catch (e) {
@@ -5507,8 +5527,16 @@ function nrOpenMemoPopover(opts) {
 		}
 
 		const onMove = (e) => {
-			lastLeft = nrClamp(startLeft + (e.clientX - startX), 8, Math.max(8, vw - curW - 8));
-			lastTop = nrClamp(startTop + (e.clientY - startY), 8, Math.max(8, vh - curH - 8));
+			const dx = e.clientX - startX;
+			const dy = e.clientY - startY;
+			if (!dragging) {
+				if (Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+				dragging = true;
+				el.classList.add('is-dragging');
+				if (doc.body && doc.body.classList) doc.body.classList.add('nr-dragging-memo');
+			}
+			lastLeft = nrClamp(startLeft + dx, 8, Math.max(8, vw - curW - 8));
+			lastTop = nrClamp(startTop + dy, 8, Math.max(8, vh - curH - 8));
 			el.style.left = `${Math.round(lastLeft)}px`;
 			el.style.top = `${Math.round(lastTop)}px`;
 		};
@@ -5532,8 +5560,7 @@ function nrOpenMemoPopover(opts) {
 
 		const onUp = () => {
 			cleanup();
-			const moved = Math.abs(lastLeft - startLeft) > 2 || Math.abs(lastTop - startTop) > 2;
-			if (!moved || !opts.onMove) return;
+			if (!dragging || !opts.onMove) return;
 			const cRect = getContainerRect();
 			const bottomSafe = getBottomSafeInset(cRect);
 			const bounds = nrComputeMemoCoords(cRect, win, curW, curH, 'top-right', null, bottomSafe);
@@ -5678,6 +5705,23 @@ function nrOpenMemoPopover(opts) {
 	el.style.position = 'fixed';
 	el.style.left = `${initPos.left}px`;
 	el.style.top = `${initPos.top}px`;
+
+	if (win && typeof win.addEventListener === 'function' && typeof win.removeEventListener === 'function') {
+		const onWinResize = () => {
+			if (disposed) return;
+			const r = el.getBoundingClientRect();
+			const cw = r.width || parseInt(el.style.width, 10) || initW;
+			const ch = r.height || parseInt(el.style.height, 10) || initH;
+			const vw = win.innerWidth || 1024;
+			const vh = win.innerHeight || 768;
+			const curL = Number.isFinite(r.left) ? r.left : parseInt(el.style.left, 10) || 0;
+			const curT = Number.isFinite(r.top) ? r.top : parseInt(el.style.top, 10) || 0;
+			el.style.left = `${Math.round(nrClamp(curL, 8, Math.max(8, vw - cw - 8)))}px`;
+			el.style.top = `${Math.round(nrClamp(curT, 8, Math.max(8, vh - ch - 8)))}px`;
+		};
+		win.addEventListener('resize', onWinResize);
+		unbindWinResize = () => win.removeEventListener('resize', onWinResize);
+	}
 
 	// 已有内容且有插件渲染器时默认预览态（所见即所得），空备忘直接进编辑态
 	const initialMode = area.value.trim() && opts.plugin ? 'preview' : 'edit';
@@ -6463,7 +6507,13 @@ function nrRefreshDrawer(plugin, view) {
 	const exportCfg = nrGetExportOptions(plugin);
 	// rev 覆盖 resolved / statusId / note / comment / styles / color 等一切变更，
 	// 彻底杜绝「状态变了但签名没变 → DOM 早退不重绘」的假死。
-	const sig = `${nrGetLocale()}|${shell.tab}|${value.rev || 0}|${items.length}|${nrPathHashHex(memoText)}|${exportCfg.includeAiPrompt ? 1 : 0}`;
+	const exportSig = [
+		exportCfg.includeMemo ? 1 : 0,
+		exportCfg.includeComments ? 1 : 0,
+		exportCfg.includeAiPrompt ? 1 : 0,
+		(exportCfg.includeStatusIds || []).slice().sort().join(','),
+	].join(':');
+	const sig = `${nrGetLocale()}|${shell.tab}|${value.rev || 0}|${items.length}|${nrPathHashHex(memoText)}|${exportSig}`;
 	if (shell.drawerSig === sig) return;
 	shell.drawerSig = sig;
 
@@ -6575,9 +6625,10 @@ function nrRefreshDrawer(plugin, view) {
 		nrT('drawer.copyExport'),
 		'nr-btn nr-btn--ghost nr-export-main'
 	);
+	const copyTip = nrFormatExportTooltip(plugin);
 	copyBtn.setAttribute('data-act', 'copy-export');
-	copyBtn.title = nrT('drawer.copyExportTip');
-	copyBtn.setAttribute('aria-label', nrT('drawer.copyExportTip'));
+	copyBtn.title = copyTip;
+	copyBtn.setAttribute('aria-label', copyTip);
 	split.appendChild(copyBtn);
 
 	const menuOpen = nrIsExportPopoverOpenFor(view);
@@ -6945,6 +6996,33 @@ function nrEnsureExportOptions(plugin) {
 	return cfg;
 }
 
+function nrHasAnyExportContent(cfg) {
+	if (!cfg) return false;
+	if (cfg.includeMemo !== false) return true;
+	if (cfg.includeComments !== false) return true;
+	return Array.isArray(cfg.includeStatusIds) && cfg.includeStatusIds.length > 0;
+}
+
+function nrFormatExportTooltip(plugin) {
+	const cfg = nrGetExportOptions(plugin);
+	const parts = [];
+	if (cfg.includeMemo !== false) parts.push(nrT('drawer.exportMemo'));
+	if (cfg.includeComments !== false) parts.push(nrT('drawer.exportComments'));
+	const statuses =
+		(plugin && plugin.settings && Array.isArray(plugin.settings.statuses) && plugin.settings.statuses.length
+			? plugin.settings.statuses
+			: NR_DEFAULT_STATUSES) || [];
+	for (const id of cfg.includeStatusIds || []) {
+		const st = statuses.find((s) => s.id === id);
+		parts.push(st ? st.label || st.id : id);
+	}
+	if (!parts.length) return nrT('drawer.copySummaryEmpty');
+	const sep = nrGetLocale() === 'zh' ? '、' : ', ';
+	const joined = parts.join(sep);
+	const text = cfg.includeAiPrompt ? nrT('drawer.copySummaryWithPrompt', { items: joined }) : joined;
+	return nrT('drawer.copySummaryPrefix', { items: text });
+}
+
 function nrSyncExportBtnState(plugin, view) {
 	const shell = view && view.__nrShell;
 	if (!shell || !shell.drawer) return;
@@ -6955,6 +7033,9 @@ function nrSyncExportBtnState(plugin, view) {
 	if (mainBtn) {
 		const icoSlot = mainBtn.querySelector ? mainBtn.querySelector('.nr-btn-ico') : null;
 		if (icoSlot) nrMountIcon(icoSlot, cfg.includeAiPrompt ? 'sparkles' : 'clipboard-copy', '');
+		const tip = nrFormatExportTooltip(plugin);
+		mainBtn.title = tip;
+		if (typeof mainBtn.setAttribute === 'function') mainBtn.setAttribute('aria-label', tip);
 	}
 	const caretBtn = drawer.querySelector('[data-act="export-menu"]');
 	if (caretBtn) {
@@ -6991,13 +7072,20 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 
 	let unbind = null;
 	let disposed = false;
-	const close = () => {
+	const close = (restoreFocus) => {
 		if (disposed) return;
 		disposed = true;
 		if (unbind) unbind();
 		if (el.parentNode) el.parentNode.removeChild(el);
 		if (nrActiveExportPopover && nrActiveExportPopover.el === el) nrActiveExportPopover = null;
 		nrSyncExportBtnState(plugin, view);
+		if (restoreFocus && anchorEl && anchorEl.isConnected && typeof anchorEl.focus === 'function') {
+			try {
+				anchorEl.focus();
+			} catch (e) {
+				/* 忽略 */
+			}
+		}
 	};
 
 	const closeBtn = doc.createElement('button');
@@ -7009,7 +7097,7 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 	closeBtn.addEventListener('click', (ev) => {
 		ev.preventDefault();
 		ev.stopPropagation();
-		close();
+		close(true);
 	});
 	head.appendChild(closeBtn);
 	el.appendChild(head);
@@ -7017,19 +7105,32 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 	const body = doc.createElement('div');
 	body.className = 'nr-export-body';
 
+	let copyNowBtn = null;
+	const syncCopyNowState = () => {
+		if (!copyNowBtn) return;
+		const hasAny = nrHasAnyExportContent(nrGetExportOptions(plugin));
+		copyNowBtn.disabled = !hasAny;
+		if (typeof copyNowBtn.setAttribute === 'function') {
+			copyNowBtn.setAttribute('aria-disabled', hasAny ? 'false' : 'true');
+		}
+	};
+
 	const saveOpts = async () => {
 		const shell = view.__nrShell;
 		if (shell) shell.drawerSig = '';
 		nrSyncExportBtnState(plugin, view);
+		syncCopyNowState();
 		if (typeof plugin.saveSettings === 'function') await plugin.saveSettings();
 	};
 
+	let firstInput = null;
 	const addCheck = (labelText, checked, dotColor, onChange, parentEl) => {
 		const row = doc.createElement('label');
 		row.className = 'nr-export-check';
 		const input = doc.createElement('input');
 		input.type = 'checkbox';
 		input.checked = !!checked;
+		if (!firstInput) firstInput = input;
 		input.addEventListener('change', async () => {
 			await onChange(input.checked);
 		});
@@ -7129,7 +7230,7 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 
 	const foot = doc.createElement('div');
 	foot.className = 'nr-export-pop-foot';
-	const copyNowBtn = nrMakeIconLabelBtn(
+	copyNowBtn = nrMakeIconLabelBtn(
 		doc,
 		'clipboard-copy',
 		nrT('drawer.exportCopyNow'),
@@ -7138,9 +7239,11 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 	copyNowBtn.addEventListener('click', (ev) => {
 		ev.preventDefault();
 		ev.stopPropagation();
+		if (copyNowBtn.disabled) return;
 		nrCopyPendingList(plugin, view);
-		close();
+		close(true);
 	});
+	syncCopyNowState();
 	foot.appendChild(copyNowBtn);
 	el.appendChild(foot);
 
@@ -7156,7 +7259,7 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 		const t = ev && ev.target;
 		if (el && typeof el.contains === 'function' && el.contains(t)) return;
 		if (anchorEl && typeof anchorEl.contains === 'function' && anchorEl.contains(t)) return;
-		close();
+		close(false);
 	};
 	const onDismissKeyDown = (ev) => {
 		if (dismissOff || disposed) return;
@@ -7164,7 +7267,7 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 		if (ev.key === 'Escape') {
 			ev.preventDefault();
 			ev.stopPropagation();
-			close();
+			close(true);
 		}
 	};
 	doc.addEventListener('pointerdown', onOutsidePointerDown, true);
@@ -7177,6 +7280,18 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 	};
 	nrActiveExportPopover = { el, view, close };
 	nrSyncExportBtnState(plugin, view);
+	if (firstInput && typeof firstInput.focus === 'function') {
+		const focusFirst = () => {
+			if (disposed) return;
+			try {
+				firstInput.focus();
+			} catch (e) {
+				/* 忽略 */
+			}
+		};
+		if (win && typeof win.setTimeout === 'function') win.setTimeout(focusFirst, 0);
+		else focusFirst();
+	}
 	return { el, close };
 }
 

@@ -753,7 +753,13 @@ function nrRefreshDrawer(plugin, view) {
 	const exportCfg = nrGetExportOptions(plugin);
 	// rev 覆盖 resolved / statusId / note / comment / styles / color 等一切变更，
 	// 彻底杜绝「状态变了但签名没变 → DOM 早退不重绘」的假死。
-	const sig = `${nrGetLocale()}|${shell.tab}|${value.rev || 0}|${items.length}|${nrPathHashHex(memoText)}|${exportCfg.includeAiPrompt ? 1 : 0}`;
+	const exportSig = [
+		exportCfg.includeMemo ? 1 : 0,
+		exportCfg.includeComments ? 1 : 0,
+		exportCfg.includeAiPrompt ? 1 : 0,
+		(exportCfg.includeStatusIds || []).slice().sort().join(','),
+	].join(':');
+	const sig = `${nrGetLocale()}|${shell.tab}|${value.rev || 0}|${items.length}|${nrPathHashHex(memoText)}|${exportSig}`;
 	if (shell.drawerSig === sig) return;
 	shell.drawerSig = sig;
 
@@ -865,9 +871,10 @@ function nrRefreshDrawer(plugin, view) {
 		nrT('drawer.copyExport'),
 		'nr-btn nr-btn--ghost nr-export-main'
 	);
+	const copyTip = nrFormatExportTooltip(plugin);
 	copyBtn.setAttribute('data-act', 'copy-export');
-	copyBtn.title = nrT('drawer.copyExportTip');
-	copyBtn.setAttribute('aria-label', nrT('drawer.copyExportTip'));
+	copyBtn.title = copyTip;
+	copyBtn.setAttribute('aria-label', copyTip);
 	split.appendChild(copyBtn);
 
 	const menuOpen = nrIsExportPopoverOpenFor(view);
@@ -1235,6 +1242,33 @@ function nrEnsureExportOptions(plugin) {
 	return cfg;
 }
 
+function nrHasAnyExportContent(cfg) {
+	if (!cfg) return false;
+	if (cfg.includeMemo !== false) return true;
+	if (cfg.includeComments !== false) return true;
+	return Array.isArray(cfg.includeStatusIds) && cfg.includeStatusIds.length > 0;
+}
+
+function nrFormatExportTooltip(plugin) {
+	const cfg = nrGetExportOptions(plugin);
+	const parts = [];
+	if (cfg.includeMemo !== false) parts.push(nrT('drawer.exportMemo'));
+	if (cfg.includeComments !== false) parts.push(nrT('drawer.exportComments'));
+	const statuses =
+		(plugin && plugin.settings && Array.isArray(plugin.settings.statuses) && plugin.settings.statuses.length
+			? plugin.settings.statuses
+			: NR_DEFAULT_STATUSES) || [];
+	for (const id of cfg.includeStatusIds || []) {
+		const st = statuses.find((s) => s.id === id);
+		parts.push(st ? st.label || st.id : id);
+	}
+	if (!parts.length) return nrT('drawer.copySummaryEmpty');
+	const sep = nrGetLocale() === 'zh' ? '、' : ', ';
+	const joined = parts.join(sep);
+	const text = cfg.includeAiPrompt ? nrT('drawer.copySummaryWithPrompt', { items: joined }) : joined;
+	return nrT('drawer.copySummaryPrefix', { items: text });
+}
+
 function nrSyncExportBtnState(plugin, view) {
 	const shell = view && view.__nrShell;
 	if (!shell || !shell.drawer) return;
@@ -1245,6 +1279,9 @@ function nrSyncExportBtnState(plugin, view) {
 	if (mainBtn) {
 		const icoSlot = mainBtn.querySelector ? mainBtn.querySelector('.nr-btn-ico') : null;
 		if (icoSlot) nrMountIcon(icoSlot, cfg.includeAiPrompt ? 'sparkles' : 'clipboard-copy', '');
+		const tip = nrFormatExportTooltip(plugin);
+		mainBtn.title = tip;
+		if (typeof mainBtn.setAttribute === 'function') mainBtn.setAttribute('aria-label', tip);
 	}
 	const caretBtn = drawer.querySelector('[data-act="export-menu"]');
 	if (caretBtn) {
@@ -1281,13 +1318,20 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 
 	let unbind = null;
 	let disposed = false;
-	const close = () => {
+	const close = (restoreFocus) => {
 		if (disposed) return;
 		disposed = true;
 		if (unbind) unbind();
 		if (el.parentNode) el.parentNode.removeChild(el);
 		if (nrActiveExportPopover && nrActiveExportPopover.el === el) nrActiveExportPopover = null;
 		nrSyncExportBtnState(plugin, view);
+		if (restoreFocus && anchorEl && anchorEl.isConnected && typeof anchorEl.focus === 'function') {
+			try {
+				anchorEl.focus();
+			} catch (e) {
+				/* 忽略 */
+			}
+		}
 	};
 
 	const closeBtn = doc.createElement('button');
@@ -1299,7 +1343,7 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 	closeBtn.addEventListener('click', (ev) => {
 		ev.preventDefault();
 		ev.stopPropagation();
-		close();
+		close(true);
 	});
 	head.appendChild(closeBtn);
 	el.appendChild(head);
@@ -1307,19 +1351,32 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 	const body = doc.createElement('div');
 	body.className = 'nr-export-body';
 
+	let copyNowBtn = null;
+	const syncCopyNowState = () => {
+		if (!copyNowBtn) return;
+		const hasAny = nrHasAnyExportContent(nrGetExportOptions(plugin));
+		copyNowBtn.disabled = !hasAny;
+		if (typeof copyNowBtn.setAttribute === 'function') {
+			copyNowBtn.setAttribute('aria-disabled', hasAny ? 'false' : 'true');
+		}
+	};
+
 	const saveOpts = async () => {
 		const shell = view.__nrShell;
 		if (shell) shell.drawerSig = '';
 		nrSyncExportBtnState(plugin, view);
+		syncCopyNowState();
 		if (typeof plugin.saveSettings === 'function') await plugin.saveSettings();
 	};
 
+	let firstInput = null;
 	const addCheck = (labelText, checked, dotColor, onChange, parentEl) => {
 		const row = doc.createElement('label');
 		row.className = 'nr-export-check';
 		const input = doc.createElement('input');
 		input.type = 'checkbox';
 		input.checked = !!checked;
+		if (!firstInput) firstInput = input;
 		input.addEventListener('change', async () => {
 			await onChange(input.checked);
 		});
@@ -1419,7 +1476,7 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 
 	const foot = doc.createElement('div');
 	foot.className = 'nr-export-pop-foot';
-	const copyNowBtn = nrMakeIconLabelBtn(
+	copyNowBtn = nrMakeIconLabelBtn(
 		doc,
 		'clipboard-copy',
 		nrT('drawer.exportCopyNow'),
@@ -1428,9 +1485,11 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 	copyNowBtn.addEventListener('click', (ev) => {
 		ev.preventDefault();
 		ev.stopPropagation();
+		if (copyNowBtn.disabled) return;
 		nrCopyPendingList(plugin, view);
-		close();
+		close(true);
 	});
+	syncCopyNowState();
 	foot.appendChild(copyNowBtn);
 	el.appendChild(foot);
 
@@ -1446,7 +1505,7 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 		const t = ev && ev.target;
 		if (el && typeof el.contains === 'function' && el.contains(t)) return;
 		if (anchorEl && typeof anchorEl.contains === 'function' && anchorEl.contains(t)) return;
-		close();
+		close(false);
 	};
 	const onDismissKeyDown = (ev) => {
 		if (dismissOff || disposed) return;
@@ -1454,7 +1513,7 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 		if (ev.key === 'Escape') {
 			ev.preventDefault();
 			ev.stopPropagation();
-			close();
+			close(true);
 		}
 	};
 	doc.addEventListener('pointerdown', onOutsidePointerDown, true);
@@ -1467,6 +1526,18 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 	};
 	nrActiveExportPopover = { el, view, close };
 	nrSyncExportBtnState(plugin, view);
+	if (firstInput && typeof firstInput.focus === 'function') {
+		const focusFirst = () => {
+			if (disposed) return;
+			try {
+				firstInput.focus();
+			} catch (e) {
+				/* 忽略 */
+			}
+		};
+		if (win && typeof win.setTimeout === 'function') win.setTimeout(focusFirst, 0);
+		else focusFirst();
+	}
 	return { el, close };
 }
 

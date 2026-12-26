@@ -218,6 +218,7 @@ const smokeExports = `
 	nrOpenExportOptionsPopover,
 	nrIsExportPopoverOpenFor,
 	nrCloseExportPopover,
+	nrFormatExportTooltip,
 	nrBuildPendingMarkdown,
 	nrSetLocale,
 	nrGetLocale,
@@ -2831,6 +2832,13 @@ async function runPluginTests() {
 		doc.defaultView = {
 			innerWidth: 1200,
 			innerHeight: 800,
+			listeners: {},
+			addEventListener(type, fn) { (this.listeners[type] || (this.listeners[type] = [])).push(fn); },
+			removeEventListener(type, fn) {
+				const list = this.listeners[type] || [];
+				const at = list.indexOf(fn);
+				if (at >= 0) list.splice(at, 1);
+			},
 			setTimeout: () => 1,
 			clearTimeout() {},
 		};
@@ -2870,14 +2878,31 @@ async function runPluginTests() {
 		assertEq(outsideListeners.length, 0, '不应绑定外部点击关闭监听');
 		assertEq(S.nrIsMemoPopoverOpenFor('drag-memo.md'), true);
 
-		// 拖拽标题栏移动
+		// 拖拽标题栏：应存在抓手图标且 <4px 微抖不触发移动
 		const head = pop.el.children.find((c) => c.className === 'nr-popover-head');
+		assert(head.children.some((c) => c.className === 'nr-memo-grip'), '标题栏应显示拖拽抓手图标');
 		head.fire('pointerdown', { button: 0, pointerId: 1, clientX: 720, clientY: 110, target: head });
+		doc.listeners.pointermove[0]({ clientX: 722, clientY: 111 });
+		doc.listeners.pointerup[0]({});
+		assertEq(pop.el.style.left, '684px', '<4px 微抖不应触发位移');
+		assertEq(moved, null, '<4px 微抖不应回调 onMove');
+
+		// 超过 4px 后正常拖动并回调归一化比例
+		head.fire('pointerdown', { button: 0, pointerId: 2, clientX: 720, clientY: 110, target: head });
 		doc.listeners.pointermove[0]({ clientX: 620, clientY: 170 });
 		doc.listeners.pointerup[0]({});
 		assertEq(pop.el.style.left, '584px');
 		assertEq(pop.el.style.top, '156px');
 		assert(moved && moved.rx >= 0 && moved.rx <= 1 && moved.ry >= 0 && moved.ry <= 1, '拖动后应回调归一化比例');
+
+		// 窗口变窄时自动钳制位置不飞出视口
+		doc.defaultView.innerWidth = 700;
+		doc.defaultView.innerHeight = 400;
+		doc.defaultView.listeners.resize[0]();
+		assertEq(pop.el.style.left, '292px', '窗口变窄后 left 应钳制到视口内');
+		assertEq(pop.el.style.top, '132px', '窗口变矮后 top 应钳制到视口内');
+		doc.defaultView.innerWidth = 1200;
+		doc.defaultView.innerHeight = 800;
 
 		// 右侧缩放手柄
 		const rHandle = pop.el.children.find((c) => String(c.className).includes('nr-memo-resize--r'));
@@ -3394,6 +3419,8 @@ async function runPluginTests() {
 
 		const anchor = doc.createElement('button');
 		anchor.isConnected = true;
+		let anchorFocused = false;
+		anchor.focus = () => { anchorFocused = true; };
 		const pop = S.nrOpenExportOptionsPopover(h.plugin, h.view, anchor);
 		const body = pop.el.children.find((c) => c.className === 'nr-export-body');
 		const rows = body.children.filter((c) => c.className === 'nr-export-check');
@@ -3402,7 +3429,25 @@ async function runPluginTests() {
 		// 1 memo + 1 comments + 4 statuses = 6 direct checkboxes + 1 in promptRow
 		assertEq(rows.length, 6, '应动态渲染 4 个自定义状态共 6 个直接勾选项');
 
-		// 勾选第 4 个自定义状态 Idea 与取消前置提示词
+		// 取消全部内容勾选项时，「立即复制」应禁用且提示文案给出空态指引
+		const memoInput = rows[0].children[0];
+		const commentsInput = rows[1].children[0];
+		memoInput.checked = false;
+		memoInput.fire('change');
+		commentsInput.checked = false;
+		commentsInput.fire('change');
+		await tick();
+		const popFoot = pop.el.children.find((c) => c.className === 'nr-export-pop-foot');
+		const copyNowBtn = popFoot.children[0];
+		assertEq(copyNowBtn.disabled, true, '全不选时应禁用立即复制按钮');
+		S.nrSetLocale('zh');
+		assert(S.nrFormatExportTooltip(h.plugin).includes('未勾选'), '全不选 tooltip 应提示用户选择');
+
+		// 恢复勾选并测试自定义状态 Idea 与取消前置提示词
+		memoInput.checked = true;
+		memoInput.fire('change');
+		commentsInput.checked = true;
+		commentsInput.fire('change');
 		const ideaInput = rows[5].children[0];
 		ideaInput.checked = true;
 		ideaInput.fire('change');
@@ -3412,9 +3457,11 @@ async function runPluginTests() {
 		aiInput.fire('change');
 		await tick();
 
+		assertEq(copyNowBtn.disabled, false);
+		assert(S.nrFormatExportTooltip(h.plugin).includes('Idea'), 'tooltip 应包含已选自定义状态');
 		assertEq(h.plugin.settings.exportOptions.includeStatusIds, ['custom4']);
 		assertEq(h.plugin.settings.exportOptions.includeAiPrompt, false);
-		assertEq(saves, 2);
+		assertEq(saves, 6);
 		assertEq(S.nrIsExportPopoverOpenFor(h.view), true, '连续勾选多项时浮层应保持打开');
 
 		// 模拟另一个未开启审阅的标签页触发 nrRefreshViewShell（如 saveSettings -> syncAllViews）
@@ -3441,20 +3488,27 @@ async function runPluginTests() {
 		doc.listeners.pointerdown[0]({ target: anchor });
 		assertEq(S.nrIsExportPopoverOpenFor(h.view), true, '点击触发按钮本身不应被当作外部点击');
 
-		// 但当前视图本身关闭审阅模式时应自动关闭浮层
+		// 按 Escape 关闭应归还焦点给触发按钮
+		doc.listeners.keydown[0]({ key: 'Escape', isComposing: false, keyCode: 27, preventDefault() {}, stopPropagation() {} });
+		assertEq(S.nrIsExportPopoverOpenFor(h.view), false);
+		assertEq(anchorFocused, true, '按 Escape 关闭后应归还焦点给触发按钮');
+
+		// 重新打开，当前视图本身关闭审阅模式时应自动关闭浮层
+		const pop2 = S.nrOpenExportOptionsPopover(h.plugin, h.view, anchor);
 		h.patch({ enabled: false });
 		S.nrRefreshViewShell(h.plugin, h.view);
 		assertEq(S.nrIsExportPopoverOpenFor(h.view), false, '当前视图退出审阅模式时应关闭浮层');
 
 		// 重新打开验证编辑图标跳转设置页并收起浮层
-		const pop2 = S.nrOpenExportOptionsPopover(h.plugin, h.view, anchor);
-		const body2 = pop2.el.children.find((c) => c.className === 'nr-export-body');
-		const promptRow2 = body2.children.find((c) => c.className === 'nr-export-prompt-row');
-		const editBtn = promptRow2.children.find((c) => c.className === 'nr-export-edit-btn');
+		const pop3 = S.nrOpenExportOptionsPopover(h.plugin, h.view, anchor);
+		const body3 = pop3.el.children.find((c) => c.className === 'nr-export-body');
+		const promptRow3 = body3.children.find((c) => c.className === 'nr-export-prompt-row');
+		const editBtn = promptRow3.children.find((c) => c.className === 'nr-export-edit-btn');
 		assert(editBtn, '提示词行右侧应有编辑图标按钮');
 		editBtn.fire('click');
 		assertEq(openedSettings, true);
 		assertEq(openedTabId, 'marginalia-review');
+		assert(pop2);
 	});
 
 	await checkAsync('loadSettings 迁移旧 aiExport 到 exportOptions 并保留 aiPromptTemplate', async () => {

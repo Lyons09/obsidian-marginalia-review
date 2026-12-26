@@ -1450,9 +1450,35 @@ body.is-mobile .cm-editor.nr-on .cm-gutter.nr-gutter .nr-dot {
 	touch-action: none;
 }
 
+.nr-memo-popover.is-dragging {
+	border-color: var(--interactive-accent);
+}
+
 .nr-memo-popover > .nr-popover-head {
 	cursor: grab;
 	user-select: none;
+}
+
+.nr-memo-grip {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--text-faint);
+	opacity: 0.65;
+	flex-shrink: 0;
+	margin-right: -2px;
+	transition: opacity var(--nr-fast), color var(--nr-fast);
+}
+
+.nr-memo-grip svg {
+	width: 13px;
+	height: 13px;
+}
+
+.nr-memo-popover > .nr-popover-head:hover .nr-memo-grip,
+.nr-memo-popover.is-dragging .nr-memo-grip {
+	opacity: 1;
+	color: var(--text-muted);
 }
 
 .nr-memo-popover.is-dragging > .nr-popover-head {
@@ -1834,6 +1860,7 @@ body.nr-resizing-drawer * {
 }
 
 .nr-drawer button.nr-export-main {
+	position: relative;
 	flex: 1 1 auto;
 	min-width: 0;
 	border-top-right-radius: 0;
@@ -1841,6 +1868,7 @@ body.nr-resizing-drawer * {
 }
 
 .nr-drawer button.nr-export-caret {
+	position: relative;
 	flex: 0 0 28px;
 	width: 28px;
 	padding: 0;
@@ -1848,6 +1876,19 @@ body.nr-resizing-drawer * {
 	border-top-left-radius: 0;
 	border-bottom-left-radius: 0;
 	color: var(--text-muted);
+}
+
+.nr-drawer button.nr-export-main:hover,
+.nr-drawer button.nr-export-main:focus-visible,
+.nr-drawer button.nr-export-caret:hover,
+.nr-drawer button.nr-export-caret:focus-visible {
+	z-index: 1;
+}
+
+.nr-drawer button.nr-export-main:active,
+.nr-drawer button.nr-export-caret:active {
+	transform: none;
+	background-color: var(--background-modifier-hover);
 }
 
 .nr-drawer button.nr-export-caret svg {
@@ -1864,6 +1905,7 @@ body.nr-resizing-drawer * {
 
 .nr-export-popover {
 	width: 272px;
+	max-width: calc(100vw - 16px);
 	padding: 10px 11px;
 }
 
@@ -1934,6 +1976,7 @@ body.nr-resizing-drawer * {
 	cursor: pointer;
 	box-shadow: none;
 	flex-shrink: 0;
+	transition: background-color var(--nr-fast), color var(--nr-fast);
 }
 
 .nr-popover button.nr-export-edit-btn svg {
@@ -2569,13 +2612,6 @@ body.is-mobile .nr-card-actions {
 	color: var(--text-muted);
 }
 
-.nr-settings-data-actions {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 6px;
-	margin-top: 4px;
-}
-
 .nr-settings-prompt-wrap {
 	margin: 4px 0 14px;
 }
@@ -2599,26 +2635,6 @@ body.is-mobile .nr-card-actions {
 	outline: none;
 	border-color: var(--interactive-accent);
 	box-shadow: var(--nr-input-focus-shadow);
-}
-
-.nr-settings-checks {
-	display: flex;
-	flex-wrap: wrap;
-	gap: 8px 14px;
-	margin: 4px 0 12px;
-	padding: 8px 10px;
-	border: 1px solid var(--background-modifier-border);
-	border-radius: var(--nr-radius-md);
-	background-color: var(--background-secondary);
-}
-
-.nr-settings-check {
-	display: inline-flex;
-	align-items: center;
-	gap: 5px;
-	font-size: var(--nr-fs-sm);
-	color: var(--text-normal);
-	cursor: pointer;
 }
 
 .nr-settings-keys {
@@ -2683,6 +2699,16 @@ body.is-mobile .nr-card-actions {
 		min-height: 34px;
 	}
 
+	.nr-drawer button.nr-export-caret {
+		flex: 0 0 36px;
+		width: 36px;
+	}
+
+	.nr-export-check {
+		min-height: 36px;
+		padding: 6px 8px;
+	}
+
 	.nr-topbar button.nr-chip {
 		height: 32px;
 		padding: 0 10px;
@@ -2706,9 +2732,21 @@ body.is-mobile .nr-capsule button.nr-cap-btn,
 body.is-mobile .nr-inline-bar button.nr-tip-btn,
 body.is-mobile .nr-drawer button.nr-card-btn,
 body.is-mobile .nr-drawer button.nr-drawer-close,
+body.is-mobile .nr-drawer button.nr-export-caret,
+body.is-mobile .nr-popover button.nr-export-edit-btn,
 body.is-mobile .nr-popover button.nr-popover-x {
 	min-width: 36px;
 	min-height: 36px;
+}
+
+body.is-mobile .nr-drawer button.nr-export-caret {
+	flex: 0 0 36px;
+	width: 36px;
+}
+
+body.is-mobile .nr-export-check {
+	min-height: 36px;
+	padding: 6px 8px;
 }
 
 body.is-mobile .nr-drawer button.nr-drawer-tab {
@@ -2750,7 +2788,10 @@ body.is-mobile .nr-memo-resize--br {
 	.nr-cap-btn,
 	.nr-note-chip,
 	.nr-memo-card,
+	.nr-memo-grip,
 	.nr-drawer-resizer,
+	.nr-export-check,
+	.nr-export-edit-btn,
 	.nr-sel-color,
 	.cm-line.nr-line--dim {
 		transition: none !important;

@@ -197,6 +197,9 @@ const NR_I18N = {
 		'drawer.exportPromptHint': 'Defaults to AI prompt · edit in Settings',
 		'drawer.exportEditPrompt': 'Edit prompt in Settings',
 		'drawer.exportCopyNow': 'Copy now',
+		'drawer.copySummaryPrefix': 'Will copy: {items}',
+		'drawer.copySummaryWithPrompt': '{items} (+ prompt)',
+		'drawer.copySummaryEmpty': 'No content selected — open options to choose',
 
 		// Clear dialog
 		'dialog.clearTitle': 'Clear review marks',
@@ -489,6 +492,9 @@ const NR_I18N = {
 		'drawer.exportPromptHint': '默认给 AI，可在设置中自定义',
 		'drawer.exportEditPrompt': '在设置中编辑提示词',
 		'drawer.exportCopyNow': '立即复制',
+		'drawer.copySummaryPrefix': '将复制：{items}',
+		'drawer.copySummaryWithPrompt': '{items}（附带前置提示词）',
+		'drawer.copySummaryEmpty': '未勾选任何内容，请点右侧箭头选择',
 
 		// 清除确认弹窗
 		'dialog.clearTitle': '清除审阅标记',

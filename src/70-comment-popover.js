@@ -346,6 +346,11 @@ function nrOpenMemoPopover(opts) {
 	const head = doc.createElement('div');
 	head.className = 'nr-popover-head';
 	head.title = nrT('memo.dragHint');
+	const grip = doc.createElement('span');
+	grip.className = 'nr-memo-grip';
+	grip.setAttribute('aria-hidden', 'true');
+	nrMountIcon(grip, 'grip-vertical', '');
+	head.appendChild(grip);
 	const title = doc.createElement('span');
 	title.className = 'nr-popover-title';
 	title.id = titleId;
@@ -484,10 +489,20 @@ function nrOpenMemoPopover(opts) {
 
 	let activeResizeCleanup = null;
 	let activeDragCleanup = null;
+	let unbindWinResize = null;
 	let disposed = false;
 	const dispose = () => {
 		if (disposed) return;
 		disposed = true;
+		if (unbindWinResize) {
+			const off = unbindWinResize;
+			unbindWinResize = null;
+			try {
+				off();
+			} catch (e) {
+				/* 忽略 */
+			}
+		}
 		if (activeDragCleanup) {
 			const off = activeDragCleanup;
 			activeDragCleanup = null;
@@ -691,9 +706,8 @@ function nrOpenMemoPopover(opts) {
 
 		let lastLeft = startLeft;
 		let lastTop = startTop;
+		let dragging = false;
 
-		el.classList.add('is-dragging');
-		if (doc.body && doc.body.classList) doc.body.classList.add('nr-dragging-memo');
 		try {
 			if (head.setPointerCapture) head.setPointerCapture(ev.pointerId);
 		} catch (e) {
@@ -701,8 +715,16 @@ function nrOpenMemoPopover(opts) {
 		}
 
 		const onMove = (e) => {
-			lastLeft = nrClamp(startLeft + (e.clientX - startX), 8, Math.max(8, vw - curW - 8));
-			lastTop = nrClamp(startTop + (e.clientY - startY), 8, Math.max(8, vh - curH - 8));
+			const dx = e.clientX - startX;
+			const dy = e.clientY - startY;
+			if (!dragging) {
+				if (Math.abs(dx) < 4 && Math.abs(dy) < 4) return;
+				dragging = true;
+				el.classList.add('is-dragging');
+				if (doc.body && doc.body.classList) doc.body.classList.add('nr-dragging-memo');
+			}
+			lastLeft = nrClamp(startLeft + dx, 8, Math.max(8, vw - curW - 8));
+			lastTop = nrClamp(startTop + dy, 8, Math.max(8, vh - curH - 8));
 			el.style.left = `${Math.round(lastLeft)}px`;
 			el.style.top = `${Math.round(lastTop)}px`;
 		};
@@ -726,8 +748,7 @@ function nrOpenMemoPopover(opts) {
 
 		const onUp = () => {
 			cleanup();
-			const moved = Math.abs(lastLeft - startLeft) > 2 || Math.abs(lastTop - startTop) > 2;
-			if (!moved || !opts.onMove) return;
+			if (!dragging || !opts.onMove) return;
 			const cRect = getContainerRect();
 			const bottomSafe = getBottomSafeInset(cRect);
 			const bounds = nrComputeMemoCoords(cRect, win, curW, curH, 'top-right', null, bottomSafe);
@@ -872,6 +893,23 @@ function nrOpenMemoPopover(opts) {
 	el.style.position = 'fixed';
 	el.style.left = `${initPos.left}px`;
 	el.style.top = `${initPos.top}px`;
+
+	if (win && typeof win.addEventListener === 'function' && typeof win.removeEventListener === 'function') {
+		const onWinResize = () => {
+			if (disposed) return;
+			const r = el.getBoundingClientRect();
+			const cw = r.width || parseInt(el.style.width, 10) || initW;
+			const ch = r.height || parseInt(el.style.height, 10) || initH;
+			const vw = win.innerWidth || 1024;
+			const vh = win.innerHeight || 768;
+			const curL = Number.isFinite(r.left) ? r.left : parseInt(el.style.left, 10) || 0;
+			const curT = Number.isFinite(r.top) ? r.top : parseInt(el.style.top, 10) || 0;
+			el.style.left = `${Math.round(nrClamp(curL, 8, Math.max(8, vw - cw - 8)))}px`;
+			el.style.top = `${Math.round(nrClamp(curT, 8, Math.max(8, vh - ch - 8)))}px`;
+		};
+		win.addEventListener('resize', onWinResize);
+		unbindWinResize = () => win.removeEventListener('resize', onWinResize);
+	}
 
 	// 已有内容且有插件渲染器时默认预览态（所见即所得），空备忘直接进编辑态
 	const initialMode = area.value.trim() && opts.plugin ? 'preview' : 'edit';

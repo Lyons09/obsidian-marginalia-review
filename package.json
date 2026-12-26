@@ -1,0 +1,27 @@
+{
+	"name": "obsidian-marginalia-review",
+	"version": "1.0.0",
+	"description": "Non-invasive margin review for long notes: paragraph progress inheritance, inline marks and comments, floating note memo, and AI-ready feedback export.",
+	"main": "main.js",
+	"scripts": {
+		"build": "node tools/build.js",
+		"test": "node tools/test.js && node tools/smoke.js"
+	},
+	"repository": {
+		"type": "git",
+		"url": "https://github.com/Lyons09/obsidian-marginalia-review.git"
+	},
+	"keywords": [
+		"obsidian",
+		"obsidian-plugin",
+		"review",
+		"marginalia",
+		"annotation",
+		"markdown"
+	],
+	"author": "Lyons09",
+	"license": "MIT",
+	"engines": {
+		"node": ">=18"
+	}
+}

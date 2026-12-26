@@ -1,0 +1,2585 @@
+/* ==========================================================================
+   Marginalia Review · styles.css
+   设计基调：Obsidian 原生质感 —— 低饱和、细边框、柔和阴影，深浅主题自适应。
+   命名空间统一 `nr-`，所有浮层均以 position:fixed 挂到各自窗口的 body 上。
+   ========================================================================== */
+
+/* ==========================================================================
+   0. 设计令牌
+   ========================================================================== */
+
+body {
+	--nr-radius-sm: 6px;
+	--nr-radius-md: 9px;
+	--nr-radius-lg: 12px;
+	--nr-radius-full: 999px;
+
+	--nr-fs-xs: 11px;
+	--nr-fs-sm: 12px;
+	--nr-fs-md: 13px;
+
+	--nr-space-1: 4px;
+	--nr-space-2: 8px;
+	--nr-space-3: 12px;
+	--nr-space-4: 16px;
+
+	--nr-shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.06);
+	--nr-shadow-md: 0 4px 16px rgba(0, 0, 0, 0.1), 0 2px 6px rgba(0, 0, 0, 0.05);
+	--nr-shadow-lg: 0 10px 34px rgba(0, 0, 0, 0.14), 0 4px 12px rgba(0, 0, 0, 0.07);
+
+	--nr-ease: cubic-bezier(0.16, 1, 0.3, 1);
+	--nr-fast: 0.12s;
+	--nr-normal: 0.2s;
+
+	--nr-border: var(--background-modifier-border);
+	--nr-surface: var(--background-primary);
+	--nr-surface-alt: var(--background-secondary);
+	--nr-hover: var(--background-modifier-hover);
+
+	/* 语义状态色（优先跟随 Obsidian 主题色，确保深浅主题下满足 WCAG AA 对比度） */
+	--nr-success: var(--color-green, #059669);
+	--nr-success-strong: #047857;
+	--nr-success-bg: rgba(16, 185, 129, 0.12);
+	--nr-success-border: rgba(16, 185, 129, 0.45);
+	--nr-warning: #b45309;
+	--nr-warning-accent: var(--color-orange, #f59e0b);
+	--nr-warning-bg: rgba(245, 158, 11, 0.14);
+	--nr-warning-border: rgba(245, 158, 11, 0.34);
+	--nr-danger: var(--color-red, #dc2626);
+	--nr-danger-bg: rgba(239, 68, 68, 0.1);
+	--nr-danger-bg-hover: rgba(239, 68, 68, 0.18);
+	--nr-danger-border: rgba(239, 68, 68, 0.45);
+	--nr-focus-ring: 0 0 0 2px var(--background-primary), 0 0 0 4px var(--interactive-accent);
+	--nr-input-focus-shadow: 0 0 0 2px var(--background-primary), 0 0 0 3.5px var(--interactive-accent);
+}
+
+body.theme-dark {
+	--nr-shadow-md: 0 4px 18px rgba(0, 0, 0, 0.42), 0 2px 6px rgba(0, 0, 0, 0.3);
+	--nr-shadow-lg: 0 12px 38px rgba(0, 0, 0, 0.5), 0 4px 12px rgba(0, 0, 0, 0.34);
+
+	--nr-success: #34d399;
+	--nr-success-strong: #6ee7b7;
+	--nr-success-bg: rgba(16, 185, 129, 0.16);
+	--nr-warning: #fbbf24;
+	--nr-danger: #f87171;
+	--nr-danger-bg: rgba(248, 113, 113, 0.14);
+	--nr-danger-bg-hover: rgba(248, 113, 113, 0.22);
+	--nr-danger-border: rgba(248, 113, 113, 0.45);
+}
+
+/* ==========================================================================
+   0.1 Obsidian 原生 button 覆盖修正
+   Obsidian 内置 `button:not(.clickable-icon)` 权重为 (0,1,1)，会盖掉单类名
+   规则的 background / border / box-shadow / 尺寸。所有自定义按钮统一改为
+   「容器 + button.类名」提升到 (0,2,1) 以上，并显式清掉原生外观。
+   ========================================================================== */
+
+.nr-topbar button.nr-chip,
+.nr-topbar button.nr-tool,
+.nr-capsule button.nr-cap-btn,
+.nr-sel-toolbar button.nr-sel-btn,
+.nr-sel-toolbar button.nr-sel-color,
+.nr-popover button.nr-popover-x,
+.nr-popover button.nr-btn,
+.nr-dialog button.nr-btn,
+.nr-drawer button.nr-btn,
+.nr-drawer button.nr-drawer-close,
+.nr-drawer button.nr-drawer-tab,
+.nr-drawer button.nr-card-btn,
+.nr-inline-tip button.nr-tip-btn,
+.nr-settings button.nr-settings-del,
+.nr-settings button.nr-settings-move,
+.nr-settings button.nr-btn,
+.notice button.nr-notice-undo {
+	appearance: none;
+	-webkit-appearance: none;
+	box-shadow: none;
+	min-width: 0;
+	min-height: 0;
+	margin: 0;
+	font-family: inherit;
+	line-height: 1;
+	text-shadow: none;
+	touch-action: manipulation;
+}
+
+/* 通用 SVG 图标槽（搭配 nrMakeIconLabelBtn 使用） */
+.nr-btn-ico {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	flex-shrink: 0;
+}
+
+.nr-btn-ico svg {
+	width: 12px;
+	height: 12px;
+}
+
+.nr-progress-ico {
+	display: inline-flex;
+	align-items: center;
+	color: var(--nr-success);
+	flex-shrink: 0;
+}
+
+.nr-progress-ico svg {
+	width: 13px;
+	height: 13px;
+}
+
+/* 统一键盘焦点环 */
+.nr-topbar button:focus-visible,
+.nr-drawer button:focus-visible,
+.nr-capsule button:focus-visible,
+.nr-sel-toolbar button:focus-visible,
+.nr-popover button:focus-visible,
+.nr-dialog button:focus-visible,
+.nr-inline-tip button:focus-visible,
+.nr-inline-bar button:focus-visible,
+.nr-settings button:focus-visible,
+.notice button.nr-notice-undo:focus-visible,
+.nr-card:focus-visible,
+.nr-dot:focus-visible,
+.nr-inline-badge:focus-visible,
+.nr-note-chip:focus-visible,
+.nr-memo-preview:focus-visible,
+.nr-memo-card:focus-visible,
+.nr-settings-input:focus-visible,
+.nr-settings-color:focus-visible {
+	outline: none;
+	box-shadow: var(--nr-focus-ring);
+}
+
+/* 统一轻按反馈 */
+.nr-topbar button.nr-chip:active,
+.nr-topbar button.nr-tool:active,
+.nr-capsule button.nr-cap-btn:active,
+.nr-sel-toolbar button.nr-sel-btn:active,
+.nr-drawer button.nr-card-btn:active,
+.nr-inline-tip button.nr-tip-btn:active,
+.nr-inline-bar button.nr-tip-btn:active,
+button.nr-btn:active {
+	transform: scale(0.96);
+}
+
+/* ==========================================================================
+   1. 右上角视图开关
+   ========================================================================== */
+
+.nr-view-toggle-btn {
+	position: relative;
+}
+
+.nr-view-toggle-btn.is-active {
+	color: var(--interactive-accent);
+	background-color: var(--background-modifier-hover);
+}
+
+.nr-view-toggle-btn.nr-has-data::after {
+	content: '';
+	position: absolute;
+	top: 3px;
+	right: 3px;
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background-color: var(--interactive-accent);
+	box-shadow: 0 0 0 2px var(--background-primary);
+}
+
+/* ==========================================================================
+   2. view-content 三段式布局（顶栏 / 编辑器 / 抽屉）
+   ========================================================================== */
+
+.view-content.nr-shell-on {
+	--nr-topbar-height: 34px;
+	position: relative;
+	display: grid !important;
+	grid-template-columns: minmax(0, 1fr);
+	grid-template-rows: auto minmax(0, 1fr);
+	overflow: hidden;
+}
+
+.view-content.nr-shell-on > .nr-topbar {
+	grid-area: 1 / 1 / 2 / -1;
+}
+
+.view-content.nr-shell-on > .markdown-source-view,
+.view-content.nr-shell-on > .markdown-reading-view,
+.view-content.nr-shell-on > .markdown-preview-view {
+	grid-area: 2 / 1 / 3 / 2;
+	min-width: 0;
+	min-height: 0;
+}
+
+/* 兜底：不同 Obsidian 版本可能给 .view-content 套一层容器，
+   凡不是顶栏/抽屉的直接子元素，一律落在第二行第一列，避免与顶栏抢同一格。 */
+.view-content.nr-shell-on > :not(.nr-topbar):not(.nr-drawer) {
+	grid-area: 2 / 1 / 3 / 2;
+	min-width: 0;
+	min-height: 0;
+}
+
+.view-content.nr-shell-on.nr-drawer-open {
+	grid-template-columns: minmax(0, 1fr) var(--nr-drawer-width, 250px);
+}
+
+.view-content.nr-shell-on.nr-drawer-open > .nr-drawer {
+	grid-area: 2 / 2 / 3 / 3;
+}
+
+/* 未开启审阅：顶栏与抽屉完全不占位 */
+.view-content > .nr-topbar,
+.view-content > .nr-drawer {
+	display: none;
+}
+
+.view-content.nr-shell-on > .nr-topbar {
+	display: flex;
+}
+
+.view-content.nr-shell-on.nr-drawer-open > .nr-drawer {
+	display: flex;
+}
+
+/* ==========================================================================
+   3. 顶部审阅条
+   ========================================================================== */
+
+.nr-topbar {
+	align-items: center;
+	gap: 10px;
+	height: 34px;
+	min-height: 34px;
+	padding: 0 10px;
+	box-sizing: border-box;
+	border-bottom: 1px solid var(--nr-border);
+	background-color: var(--nr-surface);
+	font-size: 12px;
+	line-height: 1;
+	overflow-x: auto;
+	overflow-y: hidden;
+	scrollbar-width: none;
+}
+
+.nr-topbar::-webkit-scrollbar {
+	display: none;
+}
+
+/* 窄屏横向溢出渐隐提示 */
+.nr-topbar.has-overflow-right {
+	-webkit-mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent);
+	mask-image: linear-gradient(to right, #000 calc(100% - 26px), transparent);
+}
+
+.nr-topbar.has-overflow-left {
+	-webkit-mask-image: linear-gradient(to left, #000 calc(100% - 26px), transparent);
+	mask-image: linear-gradient(to left, #000 calc(100% - 26px), transparent);
+}
+
+.nr-topbar.has-overflow-left.has-overflow-right {
+	-webkit-mask-image: linear-gradient(to right, transparent, #000 22px, #000 calc(100% - 26px), transparent);
+	mask-image: linear-gradient(to right, transparent, #000 22px, #000 calc(100% - 26px), transparent);
+}
+
+.nr-topbar-progress {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	flex-shrink: 0;
+}
+
+.nr-progress-track {
+	width: 72px;
+	height: 4px;
+	border-radius: var(--nr-radius-full);
+	background-color: var(--background-modifier-border);
+	overflow: hidden;
+}
+
+.nr-progress-fill {
+	height: 100%;
+	border-radius: var(--nr-radius-full);
+	background-color: var(--interactive-accent);
+	transition: width var(--nr-normal) var(--nr-ease), background-color var(--nr-normal) var(--nr-ease);
+}
+
+.nr-progress-fill.is-full {
+	background-color: var(--nr-success);
+}
+
+.nr-progress-text {
+	color: var(--text-muted);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+}
+
+.nr-progress-text.is-full {
+	color: var(--nr-success);
+	font-weight: 600;
+}
+
+.nr-topbar-filters {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	flex-shrink: 0;
+}
+
+.nr-topbar button.nr-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	height: 22px;
+	padding: 0 8px;
+	border: 1px solid var(--nr-border);
+	border-radius: var(--nr-radius-full);
+	background-color: transparent;
+	color: var(--text-muted);
+	font-size: var(--nr-fs-sm);
+	cursor: pointer;
+	white-space: nowrap;
+	box-shadow: none;
+	transition: background-color var(--nr-fast), color var(--nr-fast), border-color var(--nr-fast);
+}
+
+.nr-topbar button.nr-chip:hover {
+	background-color: var(--nr-hover);
+	color: var(--text-normal);
+}
+
+.nr-topbar button.nr-chip.is-zero {
+	opacity: 0.5;
+}
+
+.nr-chip-count {
+	font-variant-numeric: tabular-nums;
+	font-weight: 600;
+}
+
+.nr-topbar button.nr-chip .nr-chip-count {
+	color: var(--nr-chip-color, var(--text-normal));
+}
+
+.nr-topbar-tools {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	margin-left: 4px;
+	flex-shrink: 0;
+}
+
+.nr-topbar button.nr-tool {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 26px;
+	height: 24px;
+	padding: 0;
+	border: none;
+	border-radius: var(--nr-radius-sm);
+	background-color: transparent;
+	color: var(--text-muted);
+	cursor: pointer;
+	box-shadow: none;
+}
+
+.nr-topbar-divider {
+	width: 1px;
+	height: 16px;
+	margin: 0 var(--nr-space-1);
+	background-color: var(--nr-border);
+	flex-shrink: 0;
+}
+
+.nr-topbar button.nr-tool.nr-has-data::after {
+	content: '';
+	position: absolute;
+	top: 3px;
+	right: 3px;
+	width: 5px;
+	height: 5px;
+	border-radius: 50%;
+	background-color: var(--interactive-accent);
+	box-shadow: 0 0 0 1.5px var(--background-primary);
+}
+
+/* 无可操作内容时置灰：不隐藏，避免顶栏按钮位置跳动 */
+.nr-topbar button.nr-tool.is-zero,
+.nr-topbar button.nr-tool:disabled {
+	color: var(--text-faint);
+	opacity: 0.45;
+	cursor: default;
+	background-color: transparent;
+}
+
+.nr-topbar button.nr-tool:hover {
+	background-color: var(--nr-hover);
+	color: var(--text-normal);
+}
+
+.nr-topbar button.nr-tool.is-active {
+	background-color: var(--background-modifier-hover);
+	color: var(--interactive-accent);
+}
+
+.nr-topbar button.nr-tool--danger:hover {
+	color: var(--nr-danger);
+	background-color: var(--nr-danger-bg);
+}
+
+.nr-topbar button.nr-tool svg {
+	width: 15px;
+	height: 15px;
+}
+
+/* ==========================================================================
+   4. 段落装饰（行级）
+   ========================================================================== */
+
+.cm-line.nr-line--explicit {
+	box-shadow: inset 3px 0 0 0 var(--nr-color);
+}
+
+.cm-line.nr-line--inherited {
+	box-shadow: inset 2px 0 0 0 var(--nr-color-soft);
+}
+
+.cm-line.nr-line--soft {
+	background-color: var(--nr-bg);
+}
+
+.theme-dark .cm-line.nr-line--soft {
+	background-color: var(--nr-bg-dark, var(--nr-bg));
+}
+
+.cm-line.nr-line--inherited.nr-line--soft {
+	box-shadow: inset 3px 0 0 0 var(--nr-color-soft);
+}
+
+.cm-line.nr-line--dim {
+	opacity: var(--nr-dim-opacity, 0.6);
+	transition: opacity 0.16s ease;
+}
+
+.cm-line.nr-line--dim:hover,
+.cm-line.nr-line--dim.cm-active {
+	opacity: 1;
+}
+
+.cm-line.nr-line--pulse {
+	animation: nr-line-pulse 1.25s var(--nr-ease);
+}
+
+@keyframes nr-line-pulse {
+	0% {
+		background-color: var(--text-selection);
+	}
+	100% {
+		background-color: transparent;
+	}
+}
+
+/* ==========================================================================
+   5. 左侧边槽
+   ========================================================================== */
+
+/* 未开启审阅：整个打标边槽不占位 */
+.cm-editor:not(.nr-on) .cm-gutter.nr-gutter {
+	display: none;
+}
+
+/* Obsidian 关闭行号时会把 .cm-gutters 整体 display:none，
+   审阅模式必须把它拉回来，否则边槽直接消失。 */
+.cm-editor.nr-on .cm-gutters {
+	display: flex !important;
+	flex-direction: row;
+}
+
+/* 是否隐藏行号由 JS 探测后写到 .nr-hide-linenums：
+   用户本来关着行号，或选了「审阅时隐藏行号」时才藏。
+   绝不再用 `:not(.show-line-numbers)` 猜——那个类不在
+   .markdown-source-view 上，会误伤开启行号的用户。 */
+.cm-editor.nr-on.nr-hide-linenums .cm-gutters .cm-lineNumbers {
+	display: none !important;
+}
+
+.cm-editor.nr-on .cm-gutter.nr-gutter {
+	width: 18px;
+	min-width: 18px;
+	padding: 0;
+	/* 右侧留白：圆点紧邻正文时，这段间距保证折叠三角落在圆点右侧、
+	   两者不抢点击；紧邻行号时就是圆点到行号的距离。设置页可调。 */
+	margin-right: var(--nr-gutter-gap, 4px);
+	background: transparent;
+	border: none;
+	contain: none;
+	overflow: visible;
+}
+
+/* 圆点在行号左侧：排到行号前面，间距同样由「圆点与右侧内容的间距」控制 */
+.cm-editor.nr-on.nr-native-linenums.nr-gutter-left-of-numbers
+	.cm-gutters
+	.cm-gutter.nr-gutter {
+	order: -1;
+}
+
+/* 圆点在行号右侧（紧邻正文）：排到最右，与正文/折叠三角保持设定间距 */
+.cm-editor.nr-on.nr-native-linenums.nr-gutter-right-of-numbers
+	.cm-gutters
+	.cm-gutter.nr-gutter {
+	order: 1;
+}
+
+.cm-gutter.nr-gutter .cm-gutterElement {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	padding: 0;
+	margin: 0;
+	overflow: visible;
+}
+
+/* 首行对齐（默认）：圆点与第一行的 Bullet / 折叠三角同高。
+   撑满 gutterElement（= 该行高度），再用 max-height 压到「一行」：
+   单行段落两者本来就相等，多行段落才需要压回首行。
+
+   这里必须用 align-self: stretch，不能用 height: 100%：
+   百分比高度在父高度不确定时会形成「子元素高度 ← 父元素高度 ← 子元素内容」
+   的循环，CM6 会因此每帧重新测量并重建边槽元素 —— 圆点闪烁、胶囊拿到的
+   锚点被替换，表现就是「悬停没反应」。stretch 不参与这个循环，拿不到确定
+   高度时退化成内容高度，再由 min-height 保证热区不会小于视觉尺寸。 */
+.cm-editor.nr-gutter-top .cm-gutter.nr-gutter .cm-gutterElement {
+	align-items: flex-start;
+}
+
+.cm-editor.nr-gutter-top .cm-gutter.nr-gutter .nr-dot {
+	height: auto;
+	align-self: stretch;
+	min-height: 14px;
+	max-height: calc(var(--font-text-size, 16px) * var(--line-height-normal, 1.6));
+}
+
+/* 标题行本身就比正文高（h1/h2 尤其明显），整行高度才是它的首行高度 */
+.cm-editor.nr-gutter-top .cm-gutter.nr-gutter .nr-dot[data-nr-heading] {
+	max-height: none;
+}
+
+/* 整段垂直居中：多行段落里圆点落在垂直中线 */
+.cm-editor.nr-gutter-center .cm-gutter.nr-gutter .cm-gutterElement {
+	align-items: center;
+}
+
+.cm-editor.nr-gutter-center .cm-gutter.nr-gutter .nr-dot {
+	height: 14px;
+}
+
+.nr-dot {
+	position: relative;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 14px;
+	height: 14px;
+	border-radius: 50%;
+	cursor: pointer;
+	transition: opacity var(--nr-fast);
+}
+
+/*
+ * 悬停只放大内部视觉元素，外层命中框必须保持绝对静止。
+ * 直接 scale 外层会让命中框边缘移动 → :hover 反复进出 → 指针在
+ * 「手型 / 箭头」之间高频抽搐，同时触发胶囊展开-收起循环。
+ */
+.nr-dot-badge,
+.nr-dot-ghost,
+.nr-dot-derived {
+	transition: transform var(--nr-fast) var(--nr-ease), opacity var(--nr-fast);
+}
+
+.nr-dot:hover .nr-dot-badge,
+.nr-dot:hover .nr-dot-ghost,
+.nr-dot:hover .nr-dot-derived {
+	transform: scale(1.18);
+}
+
+/* 显式状态徽章 */
+.nr-dot--explicit .nr-dot-badge {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 14px;
+	height: 14px;
+	border-radius: 50%;
+	background-color: var(--nr-color);
+	color: var(--nr-color-fg, #ffffff);
+}
+
+.nr-dot--explicit .nr-dot-badge svg {
+	width: 10px;
+	height: 10px;
+	stroke-width: 2.6;
+}
+
+.nr-dot--explicit-unmarked .nr-dot-badge--hollow {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 13px;
+	height: 13px;
+	border: 1.5px dashed var(--text-faint);
+	border-radius: 50%;
+	color: var(--text-faint);
+	font-size: 8px;
+	line-height: 1;
+}
+
+/* 派生完成态 */
+.nr-dot-derived {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	color: var(--nr-color);
+	opacity: 0.72;
+}
+
+.nr-dot-derived svg {
+	width: 11px;
+	height: 11px;
+	stroke-width: 2.5;
+}
+
+/* 继承态 / 未标记：平时隐形，悬停边槽时浮现 */
+.nr-dot-ghost {
+	display: block;
+	width: 5px;
+	height: 5px;
+	border-radius: 50%;
+	background-color: var(--nr-color);
+	opacity: 0;
+	transition: transform var(--nr-fast) var(--nr-ease), opacity var(--nr-fast);
+}
+
+.nr-dot--empty .nr-dot-ghost {
+	background-color: transparent;
+	border: 1px solid var(--text-faint);
+}
+
+/* 可发现性：鼠标进入编辑器即让所有未标记圆点以柔和低透明度浮现 */
+.cm-editor.nr-on:hover .nr-dot-ghost {
+	opacity: 0.28;
+}
+
+/* 悬停到某个边槽单元时强化该行圆点 */
+.cm-editor.nr-on .cm-gutterElement:hover .nr-dot-ghost {
+	opacity: 0.85;
+}
+
+/* 当前光标所在段落的圆点保持可见（类名在圆点自身） */
+.cm-editor.nr-on .nr-dot-active .nr-dot-ghost {
+	opacity: 0.6;
+}
+
+.nr-dot-note {
+	position: absolute;
+	right: -2px;
+	top: -2px;
+	width: 5px;
+	height: 5px;
+	border-radius: 50%;
+	background-color: var(--nr-warning-accent);
+	box-shadow: 0 0 0 1px var(--background-primary);
+}
+
+/* 触屏：加大圆点的可点热区（视觉尺寸不变） */
+@media (pointer: coarse) {
+	.cm-editor.nr-on .cm-gutter.nr-gutter {
+		width: 26px;
+		min-width: 26px;
+	}
+
+	.cm-editor.nr-on .cm-gutter.nr-gutter .nr-dot {
+		min-width: 24px;
+		min-height: 24px;
+	}
+}
+
+body.is-mobile .cm-editor.nr-on .cm-gutter.nr-gutter {
+	width: 26px;
+	min-width: 26px;
+}
+
+body.is-mobile .cm-editor.nr-on .cm-gutter.nr-gutter .nr-dot {
+	min-width: 24px;
+}
+
+/* ==========================================================================
+   6. 段尾备注胶囊
+   ========================================================================== */
+
+.nr-note-chip {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	max-width: 220px;
+	margin-left: 8px;
+	padding: 1px 7px 1px 5px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--nr-radius-full);
+	background-color: var(--background-secondary);
+	color: var(--text-muted);
+	font-size: 11px;
+	line-height: 1.5;
+	vertical-align: baseline;
+	cursor: pointer;
+	user-select: none;
+	white-space: nowrap;
+	overflow: hidden;
+	text-overflow: ellipsis;
+	transition: background-color var(--nr-fast), color var(--nr-fast), border-color var(--nr-fast);
+}
+
+.nr-note-chip:hover {
+	background-color: var(--background-modifier-hover);
+	color: var(--text-normal);
+	border-color: var(--interactive-accent);
+}
+
+.nr-note-chip-ico {
+	display: inline-flex;
+	align-items: center;
+	flex-shrink: 0;
+}
+
+.nr-note-chip-ico svg {
+	width: 11px;
+	height: 11px;
+}
+
+.nr-note-chip.is-resolved {
+	opacity: 0.72;
+}
+
+.nr-note-chip.is-resolved .nr-note-chip-ico {
+	color: var(--nr-success);
+}
+
+/* ==========================================================================
+   7. 划词标记
+   ========================================================================== */
+
+/* 划词标记不再拦截鼠标：光标可正常落入、可重新拖选，因此用 text 光标 */
+.nr-inline {
+	cursor: text;
+}
+
+.nr-inline--highlight {
+	background-color: var(--nr-inline-soft);
+	border-radius: 3px;
+	box-shadow: inset 0 -1px 0 0 var(--nr-inline-soft);
+	padding-bottom: 1px;
+}
+
+.nr-inline--underline {
+	text-decoration: underline;
+	text-decoration-color: var(--nr-inline-color);
+	text-decoration-thickness: 2px;
+	text-underline-offset: 2px;
+}
+
+.nr-inline--strikethrough {
+	text-decoration: line-through;
+	text-decoration-color: var(--nr-inline-color);
+	text-decoration-thickness: 2px;
+}
+
+.nr-inline--bold {
+	font-weight: 700;
+	color: var(--nr-inline-color);
+}
+
+/* 多样式叠加时 text-decoration 会互相覆盖，用复合规则并集 */
+.nr-inline--underline.nr-inline--strikethrough {
+	text-decoration-line: underline line-through;
+}
+
+/* 已解决：正文文字保持清晰，只把装饰降低透明度 */
+.nr-inline.is-resolved.nr-inline--highlight {
+	background-color: var(--nr-inline-soft-dim);
+	box-shadow: inset 0 -1px 0 0 var(--nr-inline-soft-dim);
+}
+
+.nr-inline.is-resolved.nr-inline--underline {
+	text-decoration-color: var(--nr-inline-soft-dim);
+}
+
+.nr-inline.is-resolved.nr-inline--strikethrough {
+	text-decoration-color: var(--nr-inline-soft-dim);
+}
+
+.nr-inline.is-resolved.nr-inline--bold {
+	color: var(--text-normal);
+	font-weight: 600;
+}
+
+/* 批注微章：高对比浅底描边 + 图标，正文里区分「纯高亮 / 待处理批注 / 已解决批注」 */
+.nr-inline-badge {
+	position: relative;
+	top: -0.25em;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	min-width: 15px;
+	height: 15px;
+	margin-left: 3px;
+	padding: 0 2px;
+	border-radius: var(--nr-radius-full);
+	border: 1.5px solid var(--nr-inline-color, var(--nr-warning-accent));
+	background-color: var(--nr-surface);
+	color: var(--nr-inline-color, var(--nr-warning));
+	font-size: 10px;
+	line-height: 1;
+	vertical-align: baseline;
+	cursor: pointer;
+	user-select: none;
+	transition: transform var(--nr-fast) var(--nr-ease), opacity var(--nr-fast);
+}
+
+.nr-inline-badge svg {
+	width: 9px;
+	height: 9px;
+	stroke-width: 2.5;
+}
+
+.nr-inline-badge:hover {
+	transform: scale(1.12);
+}
+
+.nr-inline-badge.is-resolved {
+	border-color: var(--nr-success);
+	color: var(--nr-success);
+}
+
+/* ==========================================================================
+   8. 悬停批注气泡（CM6 tooltip 容器内）
+   ========================================================================== */
+
+.nr-inline-tip {
+	max-width: 340px;
+	padding: 9px 11px;
+	border: 1px solid var(--nr-border);
+	border-radius: var(--nr-radius-md);
+	background-color: var(--nr-surface);
+	box-shadow: var(--nr-shadow-md);
+	font-size: var(--nr-fs-md);
+	line-height: 1.55;
+	color: var(--text-normal);
+}
+
+.nr-inline-tip-head {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-bottom: 4px;
+	font-size: 11px;
+	font-weight: 600;
+	letter-spacing: 0.03em;
+	text-transform: uppercase;
+	color: var(--text-faint);
+}
+
+.nr-inline-tip-head.is-resolved {
+	color: var(--nr-success);
+}
+
+.nr-inline-tip-body > *:first-child {
+	margin-top: 0;
+}
+
+.nr-inline-tip-body > *:last-child {
+	margin-bottom: 0;
+}
+
+.nr-inline-tip-swatch {
+	width: 9px;
+	height: 9px;
+	border-radius: 50%;
+	background-color: var(--nr-swatch);
+	flex-shrink: 0;
+}
+
+.nr-inline-tip-badge {
+	margin-left: auto;
+	padding: 1px 6px;
+	border-radius: var(--nr-radius-full);
+	background-color: var(--nr-success-bg);
+	color: var(--nr-success);
+	font-size: 11px;
+	text-transform: none;
+	letter-spacing: 0;
+}
+
+.nr-inline-tip-actions {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 6px;
+	margin-top: 8px;
+	padding-top: 7px;
+	border-top: 1px solid var(--nr-border);
+}
+
+.nr-inline-tip button.nr-tip-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	height: 24px;
+	padding: 0 9px;
+	border: 1px solid var(--nr-border);
+	border-radius: var(--nr-radius-sm);
+	background-color: transparent;
+	color: var(--text-muted);
+	font-size: 11px;
+	cursor: pointer;
+	white-space: nowrap;
+}
+
+.nr-inline-tip button.nr-tip-btn:hover {
+	background-color: var(--nr-hover);
+	color: var(--text-normal);
+	border-color: var(--interactive-accent);
+}
+
+.nr-inline-tip button.nr-tip-btn--resolve {
+	border-color: var(--nr-success-border);
+	color: var(--nr-success);
+}
+
+.nr-inline-tip button.nr-tip-btn--resolve:hover {
+	background-color: var(--nr-success-bg);
+	border-color: var(--nr-success);
+	color: var(--nr-success-strong);
+}
+
+.nr-inline-tip button.nr-tip-btn--danger:hover {
+	border-color: var(--nr-danger-border);
+	color: var(--nr-danger);
+	background-color: var(--nr-danger-bg);
+}
+
+.nr-inline-tip-hint {
+	margin-top: 6px;
+	font-size: 11px;
+	color: var(--text-faint);
+}
+
+/* ==========================================================================
+   9. 悬停一键胶囊
+   ========================================================================== */
+
+.nr-capsule {
+	position: fixed;
+	width: max-content;
+	display: flex;
+	align-items: center;
+	gap: 2px;
+	padding: 3px;
+	border: 1px solid var(--nr-border);
+	border-radius: var(--nr-radius-full);
+	background-color: var(--nr-surface);
+	box-shadow: var(--nr-shadow-md);
+	z-index: var(--layer-popover, 30);
+	animation: nr-fade-in 0.14s var(--nr-ease);
+}
+
+@keyframes nr-fade-in {
+	from {
+		opacity: 0;
+		transform: translateX(-4px);
+	}
+	to {
+		opacity: 1;
+		transform: translateX(0);
+	}
+}
+
+/* 从圆点移向胶囊途中的透明桥接区，避免穿过 6px 缝隙时热区中断。
+   宽度必须与 nrPlaceFloating 的 gap 一致：伸出更多会倒盖住圆点右缘，
+   让指针在「圆点 hover / 胶囊 hover」之间来回抢占。 */
+.nr-capsule::before {
+	content: '';
+	position: absolute;
+	left: -6px;
+	top: -10px;
+	bottom: -10px;
+	width: 6px;
+	background: transparent;
+	pointer-events: auto;
+}
+
+.nr-capsule-group {
+	display: flex;
+	align-items: center;
+	gap: 2px;
+}
+
+.nr-capsule-divider {
+	width: 1px;
+	height: 16px;
+	margin: 0 3px;
+	background-color: var(--nr-border);
+}
+
+.nr-capsule button.nr-cap-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	height: 24px;
+	padding: 0 8px;
+	border: none;
+	border-radius: var(--nr-radius-full);
+	background-color: transparent;
+	color: var(--text-muted);
+	font-size: var(--nr-fs-sm);
+	cursor: pointer;
+	box-shadow: none;
+	transition: background-color var(--nr-fast), color var(--nr-fast);
+}
+
+.nr-capsule button.nr-cap-btn:hover {
+	background-color: var(--nr-hover);
+	color: var(--nr-color, var(--text-normal));
+}
+
+.nr-capsule button.nr-cap-btn.is-current {
+	background-color: var(--background-modifier-hover);
+	color: var(--nr-color);
+}
+
+.nr-cap-ico {
+	display: inline-flex;
+	align-items: center;
+}
+
+.nr-cap-ico svg {
+	width: 12px;
+	height: 12px;
+}
+
+.nr-capsule button.nr-cap-btn--note,
+.nr-capsule button.nr-cap-btn--unmark {
+	width: 26px;
+	padding: 0;
+	justify-content: center;
+}
+
+.nr-capsule button.nr-cap-btn--note svg,
+.nr-capsule button.nr-cap-btn--unmark svg {
+	width: 13px;
+	height: 13px;
+}
+
+.nr-capsule button.nr-cap-btn--note.has-note {
+	color: var(--nr-warning-accent);
+}
+
+.nr-capsule button.nr-cap-btn--unmark {
+	color: var(--text-faint);
+}
+
+/* 触屏轻点划词标记后的紧凑浮条 */
+.nr-inline-bar {
+	position: fixed;
+	width: max-content;
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 5px 8px;
+	border: 1px solid var(--nr-border);
+	border-radius: var(--nr-radius-full);
+	background-color: var(--nr-surface);
+	box-shadow: var(--nr-shadow-md);
+	z-index: var(--layer-popover, 30);
+	animation: nr-fade-in 0.14s var(--nr-ease);
+}
+
+.nr-inline-bar-label {
+	font-size: var(--nr-fs-sm);
+	color: var(--text-muted);
+	white-space: nowrap;
+}
+
+.nr-inline-bar button.nr-tip-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	height: 26px;
+	padding: 0 9px;
+	border: 1px solid var(--nr-border);
+	border-radius: var(--nr-radius-sm);
+	background-color: transparent;
+	color: var(--text-muted);
+	font-size: 11px;
+	cursor: pointer;
+	white-space: nowrap;
+	appearance: none;
+	-webkit-appearance: none;
+	box-shadow: none;
+	min-width: 0;
+	line-height: 1;
+	touch-action: manipulation;
+}
+
+.nr-inline-bar button.nr-tip-btn--icon {
+	width: 26px;
+	padding: 0;
+	justify-content: center;
+}
+
+.nr-inline-bar button.nr-tip-btn--resolve {
+	border-color: var(--nr-success-border);
+	color: var(--nr-success);
+}
+
+.nr-inline-bar button.nr-tip-btn--danger:hover {
+	border-color: var(--nr-danger-border);
+	color: var(--nr-danger);
+	background-color: var(--nr-danger-bg);
+}
+
+/* ==========================================================================
+   10. 选区悬浮工具条
+   ========================================================================== */
+
+.nr-sel-toolbar {
+	position: fixed;
+	width: max-content;
+	display: flex;
+	align-items: center;
+	gap: 3px;
+	padding: 4px 6px;
+	border: 1px solid var(--nr-border);
+	border-radius: var(--nr-radius-full);
+	background-color: var(--nr-surface);
+	box-shadow: var(--nr-shadow-md);
+	z-index: var(--layer-popover, 30);
+	animation: nr-pop-in 0.14s var(--nr-ease);
+}
+
+@keyframes nr-pop-in {
+	from {
+		opacity: 0;
+		transform: translateY(3px) scale(0.97);
+	}
+	to {
+		opacity: 1;
+		transform: translateY(0) scale(1);
+	}
+}
+
+.nr-sel-group {
+	display: flex;
+	align-items: center;
+	gap: 1px;
+}
+
+.nr-sel-toolbar button.nr-sel-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 26px;
+	height: 24px;
+	padding: 0;
+	border: none;
+	border-radius: var(--nr-radius-sm);
+	background-color: transparent;
+	color: var(--text-muted);
+	cursor: pointer;
+	box-shadow: none;
+}
+
+.nr-sel-toolbar button.nr-sel-btn:hover {
+	background-color: var(--nr-hover);
+	color: var(--text-normal);
+}
+
+.nr-sel-toolbar button.nr-sel-btn.is-active {
+	background-color: var(--background-modifier-hover);
+	color: var(--interactive-accent);
+	box-shadow: inset 0 0 0 1px var(--interactive-accent);
+}
+
+.nr-sel-toolbar button.nr-sel-btn--eraser {
+	margin-left: 1px;
+	color: var(--text-muted);
+}
+
+.nr-sel-toolbar button.nr-sel-btn--eraser:hover {
+	color: var(--nr-danger);
+	background-color: var(--nr-danger-bg);
+}
+
+.nr-sel-toolbar button.nr-sel-btn svg {
+	width: 14px;
+	height: 14px;
+}
+
+.nr-sel-divider {
+	width: 1px;
+	height: 16px;
+	margin: 0 4px;
+	background-color: var(--nr-border);
+}
+
+.nr-sel-colors {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	padding: 0 2px;
+}
+
+.nr-sel-toolbar button.nr-sel-color {
+	width: 15px;
+	height: 15px;
+	padding: 0;
+	border-radius: 50%;
+	border: 1px solid transparent;
+	background-color: var(--nr-swatch) !important;
+	background-image: none !important;
+	cursor: pointer;
+	box-shadow: none;
+	transition: transform var(--nr-fast) var(--nr-ease), box-shadow var(--nr-fast) var(--nr-ease);
+}
+
+.nr-sel-toolbar button.nr-sel-color:hover {
+	transform: scale(1.18);
+}
+
+/* 当前激活色：醒目外圈 */
+.nr-sel-toolbar button.nr-sel-color.is-active {
+	box-shadow: 0 0 0 2px var(--background-primary), 0 0 0 3.5px var(--nr-swatch) !important;
+}
+
+/* ==========================================================================
+   11. 备注 / 批注输入浮窗
+   ========================================================================== */
+
+.nr-popover {
+	width: 340px;
+	padding: 10px 12px 10px;
+	border: 1px solid var(--nr-border);
+	border-radius: var(--nr-radius-lg);
+	background-color: var(--nr-surface);
+	box-shadow: var(--nr-shadow-lg);
+	z-index: var(--layer-popover, 30);
+	animation: nr-pop-in 0.14s var(--nr-ease);
+}
+
+.nr-popover-head {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	margin-bottom: 6px;
+}
+
+.nr-popover-title {
+	flex: 1;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--text-normal);
+}
+
+.nr-popover-badge {
+	padding: 1px 6px;
+	border-radius: var(--nr-radius-full);
+	background-color: var(--nr-success-bg);
+	color: var(--nr-success);
+	font-size: 11px;
+}
+
+.nr-popover button.nr-popover-x {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: none;
+	border-radius: var(--nr-radius-sm);
+	background-color: transparent;
+	color: var(--text-faint);
+	cursor: pointer;
+	box-shadow: none;
+}
+
+.nr-popover button.nr-popover-x svg {
+	width: 14px;
+	height: 14px;
+}
+
+.nr-popover button.nr-popover-x:hover:not(:disabled) {
+	background-color: var(--nr-hover);
+	color: var(--text-normal);
+}
+
+.nr-popover button.nr-popover-x--danger:hover:not(:disabled) {
+	background-color: var(--nr-danger-bg);
+	color: var(--nr-danger);
+}
+
+.nr-popover button.nr-popover-x:disabled {
+	opacity: 0.35;
+	cursor: default;
+}
+
+.nr-popover-head-actions {
+	display: inline-flex;
+	align-items: center;
+	gap: var(--nr-space-1);
+}
+
+.nr-popover-head-divider {
+	width: 1px;
+	height: 14px;
+	margin: 0 2px;
+	background-color: var(--nr-border);
+	flex-shrink: 0;
+}
+
+.nr-memo-popover {
+	display: flex;
+	flex-direction: column;
+	box-sizing: border-box;
+	width: 420px;
+	height: 280px;
+	min-width: 280px;
+	min-height: 180px;
+	max-width: min(720px, calc(100vw - 16px));
+	max-height: min(640px, calc(100vh - 16px));
+}
+
+.nr-memo-body {
+	flex: 1 1 auto;
+	min-height: 0;
+	display: flex;
+	flex-direction: column;
+}
+
+.nr-memo-input {
+	flex: 1 1 auto;
+	min-height: 0;
+	max-height: none;
+	height: 100%;
+	overflow-y: auto;
+}
+
+.nr-memo-preview {
+	flex: 1 1 auto;
+	min-height: 0;
+	overflow-y: auto;
+	padding: 10px 12px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--nr-radius-md);
+	background-color: var(--background-primary);
+	color: var(--text-normal);
+	font-size: 13px;
+	line-height: 1.55;
+	cursor: text;
+	overflow-wrap: anywhere;
+	--list-indent: 1.65em;
+	--checkbox-size: 14px;
+}
+
+.nr-memo-preview > *:first-child {
+	margin-top: 0;
+}
+
+.nr-memo-preview > *:last-child {
+	margin-bottom: 0;
+}
+
+.nr-memo-preview p {
+	margin: 0.35em 0;
+}
+
+.nr-memo-preview.markdown-rendered ul,
+.nr-memo-preview.markdown-rendered ol,
+.nr-memo-preview.markdown-rendered ul.contains-task-list {
+	margin: 0.35em 0;
+	padding-left: 0;
+	padding-inline-start: 0;
+}
+
+.nr-memo-preview.markdown-rendered ul > li,
+.nr-memo-preview.markdown-rendered ol > li,
+.nr-memo-preview.markdown-rendered ul.has-list-bullet > li {
+	margin-left: 0;
+	margin-inline-start: 1.65em;
+	padding-left: 0;
+	padding-inline-start: 0;
+}
+
+.nr-memo-preview.markdown-rendered ul > li.task-list-item {
+	list-style: none;
+	margin-left: 0;
+	margin-inline-start: 1.65em;
+	padding-left: 0;
+	padding-inline-start: 0;
+	text-indent: 0;
+}
+
+.nr-memo-preview.markdown-rendered li.task-list-item input[type='checkbox'].task-list-item-checkbox {
+	margin-left: 0;
+	margin-inline-start: -1.5em;
+	margin-inline-end: 0.45em;
+	vertical-align: middle;
+	cursor: pointer;
+}
+
+.nr-memo-preview input[type='checkbox'] {
+	cursor: pointer;
+}
+
+/* 备忘浮窗拖拽缩放热区 */
+.nr-memo-resize {
+	position: absolute;
+	z-index: 2;
+	touch-action: none;
+}
+
+.nr-memo-resize--l {
+	top: 10px;
+	bottom: 14px;
+	left: -3px;
+	width: 6px;
+	cursor: ew-resize;
+}
+
+.nr-memo-resize--b {
+	left: 14px;
+	right: 14px;
+	bottom: -3px;
+	height: 6px;
+	cursor: ns-resize;
+}
+
+.nr-memo-resize--bl {
+	left: -2px;
+	bottom: -2px;
+	width: 14px;
+	height: 14px;
+	cursor: nesw-resize;
+}
+
+.nr-memo-resize--br {
+	right: -2px;
+	bottom: -2px;
+	width: 14px;
+	height: 14px;
+	cursor: nwse-resize;
+}
+
+.nr-memo-resize--br::after {
+	content: '';
+	position: absolute;
+	right: 5px;
+	bottom: 5px;
+	width: 6px;
+	height: 6px;
+	border-right: 1.5px solid var(--text-faint);
+	border-bottom: 1.5px solid var(--text-faint);
+	border-bottom-right-radius: 2px;
+	opacity: 0.65;
+	pointer-events: none;
+}
+
+.nr-memo-popover.is-resizing .nr-memo-resize--br::after,
+.nr-memo-resize--br:hover::after {
+	opacity: 1;
+	border-color: var(--interactive-accent);
+}
+
+body.nr-resizing-memo,
+body.nr-resizing-memo * {
+	user-select: none !important;
+}
+
+.nr-popover-excerpt {
+	max-height: 44px;
+	margin-bottom: 7px;
+	padding: 5px 8px;
+	border-left: 2px solid var(--nr-border);
+	background-color: var(--background-secondary);
+	color: var(--text-muted);
+	font-size: var(--nr-fs-sm);
+	line-height: 1.45;
+	overflow: hidden;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+}
+
+.nr-popover-input {
+	width: 100%;
+	min-height: 72px;
+	max-height: 240px;
+	padding: 8px 9px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--nr-radius-md);
+	background-color: var(--background-primary);
+	color: var(--text-normal);
+	font-family: var(--font-text);
+	font-size: 13px;
+	line-height: 1.5;
+	resize: none;
+	box-sizing: border-box;
+}
+
+.nr-popover-input:focus {
+	outline: none;
+	border-color: var(--interactive-accent);
+	box-shadow: var(--nr-input-focus-shadow);
+}
+
+.nr-popover-dirty {
+	margin-top: 6px;
+	padding: 5px 8px;
+	border-radius: var(--nr-radius-sm);
+	border: 1px solid var(--nr-warning-border);
+	background-color: var(--nr-warning-bg);
+	color: var(--nr-warning);
+	font-size: 11px;
+	line-height: 1.4;
+}
+
+.nr-popover-footer {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	margin-top: 8px;
+}
+
+.nr-popover-hint {
+	flex: 1;
+	font-size: 11px;
+	color: var(--text-faint);
+}
+
+.nr-popover-actions {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+}
+
+/* ==========================================================================
+   12. 通用按钮
+   ========================================================================== */
+
+button.nr-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	gap: 5px;
+	height: 28px;
+	padding: 0 11px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--nr-radius-sm);
+	background-color: var(--background-secondary);
+	color: var(--text-normal);
+	font-size: 12px;
+	cursor: pointer;
+	box-shadow: none;
+	white-space: nowrap;
+	transition: background-color var(--nr-fast), border-color var(--nr-fast), color var(--nr-fast);
+}
+
+button.nr-btn:hover {
+	background-color: var(--background-modifier-hover);
+}
+
+button.nr-btn.nr-btn--primary {
+	border-color: var(--interactive-accent);
+	background-color: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+
+button.nr-btn.nr-btn--primary:hover {
+	background-color: var(--interactive-accent-hover);
+	border-color: var(--interactive-accent-hover);
+}
+
+button.nr-btn.nr-btn--ghost {
+	background-color: transparent;
+}
+
+button.nr-btn.nr-btn--plain {
+	border-color: transparent;
+	background-color: transparent;
+	color: var(--text-muted);
+}
+
+button.nr-btn.nr-btn--danger {
+	border-color: var(--nr-danger-border);
+	background-color: var(--nr-danger-bg);
+	color: var(--nr-danger);
+}
+
+button.nr-btn.nr-btn--danger:hover {
+	background-color: var(--nr-danger-bg-hover);
+}
+
+button.nr-btn.nr-btn--danger-ghost {
+	border-color: transparent;
+	background-color: transparent;
+	color: var(--nr-danger);
+}
+
+button.nr-btn.nr-btn--wide {
+	width: 100%;
+}
+
+/* ==========================================================================
+   13. 汇总抽屉
+   ========================================================================== */
+
+.nr-drawer {
+	position: relative;
+	flex-direction: column;
+	min-width: 0;
+	height: 100%;
+	border-left: 1px solid var(--nr-border);
+	background-color: var(--nr-surface);
+	overflow: hidden;
+}
+
+/* 窄屏 / 移动端：抽屉覆盖在正文之上，不再挤压编辑区 */
+.view-content.nr-shell-on.nr-drawer-overlay.nr-drawer-open {
+	grid-template-columns: minmax(0, 1fr);
+}
+
+.view-content.nr-shell-on.nr-drawer-overlay > .nr-drawer {
+	position: absolute;
+	top: var(--nr-topbar-height, 34px);
+	right: 0;
+	bottom: 0;
+	width: min(var(--nr-drawer-width, 250px), 92%);
+	z-index: 8;
+	box-shadow: var(--nr-shadow-lg);
+}
+
+.nr-drawer-inner {
+	display: flex;
+	flex-direction: column;
+	flex: 1 1 auto;
+	min-height: 0;
+	height: 100%;
+	overflow: hidden;
+}
+
+/* 左边缘拖拽条：默认透明，悬停/拖拽时显出主题色细线 */
+.nr-drawer-resizer {
+	position: absolute;
+	left: 0;
+	top: 0;
+	bottom: 0;
+	width: 5px;
+	z-index: 3;
+	cursor: col-resize;
+	background: transparent;
+	transition: background-color var(--nr-fast);
+}
+
+.nr-drawer-resizer:hover,
+.nr-drawer.is-resizing .nr-drawer-resizer {
+	background-color: var(--interactive-accent);
+	opacity: 0.55;
+}
+
+body.nr-resizing-drawer,
+body.nr-resizing-drawer * {
+	cursor: col-resize !important;
+	user-select: none !important;
+}
+
+.nr-drawer-head {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 8px 10px 6px;
+	border-bottom: 1px solid var(--nr-border);
+}
+
+.nr-drawer-title {
+	flex: 1;
+	font-size: 12px;
+	font-weight: 600;
+	color: var(--text-normal);
+}
+
+.nr-drawer button.nr-drawer-close {
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: none;
+	border-radius: var(--nr-radius-sm);
+	background-color: transparent;
+	color: var(--text-faint);
+	cursor: pointer;
+	box-shadow: none;
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+}
+
+.nr-drawer button.nr-drawer-close:hover {
+	background-color: var(--nr-hover);
+	color: var(--text-normal);
+}
+
+.nr-drawer button.nr-drawer-close svg {
+	width: 13px;
+	height: 13px;
+}
+
+.nr-drawer-tabs {
+	display: flex;
+	gap: 4px;
+	padding: 7px 10px;
+	border-bottom: 1px solid var(--nr-border);
+}
+
+.nr-drawer button.nr-drawer-tab {
+	flex: 1 1 auto;
+	height: 24px;
+	padding: 0 6px;
+	border: 1px solid transparent;
+	border-radius: var(--nr-radius-full);
+	background-color: transparent;
+	color: var(--text-muted);
+	font-size: 11px;
+	white-space: nowrap;
+	cursor: pointer;
+	box-shadow: none;
+}
+
+.nr-drawer button.nr-drawer-tab:hover {
+	background-color: var(--nr-hover);
+}
+
+.nr-drawer button.nr-drawer-tab.is-active {
+	border-color: var(--nr-border);
+	background-color: var(--background-secondary);
+	color: var(--text-normal);
+	font-weight: 600;
+}
+
+.nr-drawer-list {
+	flex: 1 1 auto;
+	min-height: 0;
+	padding: 8px 10px 4px;
+	overflow-y: auto;
+}
+
+.nr-drawer-empty {
+	padding: 26px 8px;
+	color: var(--text-faint);
+	font-size: 12px;
+	text-align: center;
+	line-height: 1.6;
+}
+
+.nr-drawer-foot {
+	display: flex;
+	align-items: center;
+	gap: 6px;
+	padding: 8px 10px 10px;
+	border-top: 1px solid var(--nr-border);
+}
+
+.nr-drawer-foot .nr-btn--grow {
+	flex: 1 1 auto;
+}
+
+/* ---- 整篇备忘置顶卡片 ---- */
+
+.nr-memo-card {
+	margin-bottom: 10px;
+	padding: 7px 9px;
+	border: 1px solid var(--nr-border);
+	border-left: 2.5px solid var(--interactive-accent);
+	border-radius: var(--nr-radius-md);
+	background-color: var(--background-secondary);
+	cursor: pointer;
+	transition: border-color var(--nr-fast), background-color var(--nr-fast);
+}
+
+.nr-memo-card:hover {
+	border-color: var(--interactive-accent);
+}
+
+.nr-memo-card:focus-visible {
+	outline: none;
+	box-shadow: var(--nr-focus-ring);
+}
+
+.nr-memo-card-head {
+	display: flex;
+	align-items: center;
+	gap: 5px;
+	margin-bottom: 4px;
+}
+
+.nr-memo-card-ico,
+.nr-memo-card-edit {
+	display: inline-flex;
+	align-items: center;
+	flex-shrink: 0;
+}
+
+.nr-memo-card-ico {
+	color: var(--interactive-accent);
+}
+
+.nr-memo-card-ico svg,
+.nr-memo-card-edit svg {
+	width: 12px;
+	height: 12px;
+}
+
+.nr-memo-card-title {
+	flex: 1;
+	font-size: var(--nr-fs-sm);
+	font-weight: 600;
+	color: var(--text-normal);
+}
+
+.nr-memo-card-edit {
+	color: var(--text-faint);
+}
+
+.nr-memo-card-body {
+	max-height: 110px;
+	overflow: hidden;
+	overflow-wrap: anywhere;
+	color: var(--text-normal);
+	font-size: 12px;
+	line-height: 1.5;
+	--list-indent: 1.55em;
+	--checkbox-size: 13px;
+}
+
+.nr-memo-card-body > *:first-child {
+	margin-top: 0;
+}
+
+.nr-memo-card-body > *:last-child {
+	margin-bottom: 0;
+}
+
+.nr-memo-card-body p {
+	margin: 0.25em 0;
+}
+
+.nr-memo-card-body.markdown-rendered ul,
+.nr-memo-card-body.markdown-rendered ol,
+.nr-memo-card-body.markdown-rendered ul.contains-task-list {
+	margin: 0.25em 0;
+	padding-left: 0;
+	padding-inline-start: 0;
+}
+
+.nr-memo-card-body.markdown-rendered ul > li,
+.nr-memo-card-body.markdown-rendered ol > li,
+.nr-memo-card-body.markdown-rendered ul.has-list-bullet > li {
+	margin-left: 0;
+	margin-inline-start: 1.55em;
+	padding-left: 0;
+	padding-inline-start: 0;
+}
+
+.nr-memo-card-body.markdown-rendered ul > li.task-list-item {
+	list-style: none;
+	margin-left: 0;
+	margin-inline-start: 1.55em;
+	padding-left: 0;
+	padding-inline-start: 0;
+	text-indent: 0;
+}
+
+.nr-memo-card-body.markdown-rendered li.task-list-item input[type='checkbox'].task-list-item-checkbox {
+	margin-left: 0;
+	margin-inline-start: -1.45em;
+	margin-inline-end: 0.4em;
+	vertical-align: middle;
+}
+
+/* ---- 卡片 ---- */
+
+.nr-card {
+	margin-bottom: 8px;
+	padding: 8px 10px 7px;
+	border: 1px solid var(--nr-border);
+	border-radius: var(--nr-radius-md);
+	background-color: var(--nr-surface);
+	cursor: pointer;
+	transition: border-color var(--nr-fast), background-color var(--nr-fast), transform var(--nr-fast);
+}
+
+.nr-card:hover {
+	border-color: var(--interactive-accent);
+	background-color: var(--background-primary-alt, var(--background-secondary));
+}
+
+.nr-card.is-orphan {
+	border-style: dashed;
+	opacity: 0.85;
+}
+
+.nr-card-head {
+	display: flex;
+	align-items: baseline;
+	gap: 6px;
+	margin-bottom: 4px;
+}
+
+.nr-card-path {
+	flex: 1;
+	font-size: 11px;
+	color: var(--text-faint);
+	overflow: hidden;
+	white-space: nowrap;
+	text-overflow: ellipsis;
+}
+
+.nr-card-line {
+	font-size: 11px;
+	color: var(--text-faint);
+	font-variant-numeric: tabular-nums;
+	flex-shrink: 0;
+}
+
+.nr-card-badges {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	margin-bottom: 5px;
+}
+
+/* WCAG AA：浅底深字徽章 + 语义色圆点，避免白字压琥珀黄/翠绿对比度不足 */
+.nr-badge {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	padding: 1px 7px;
+	border: 1px solid var(--nr-border);
+	border-radius: var(--nr-radius-full);
+	background-color: var(--background-secondary);
+	color: var(--text-normal);
+	font-size: 11px;
+	font-weight: 500;
+	line-height: 1.5;
+}
+
+.nr-badge-dot {
+	width: 6px;
+	height: 6px;
+	border-radius: 50%;
+	background-color: var(--nr-color, var(--text-muted));
+	flex-shrink: 0;
+}
+
+.nr-badge--ghost {
+	border-color: transparent;
+	background-color: var(--background-modifier-hover);
+	color: var(--text-muted);
+}
+
+.nr-badge--inline {
+	background-color: transparent;
+	border: 1px solid var(--nr-border);
+	color: var(--text-normal);
+}
+
+.nr-badge--warn {
+	border-color: var(--nr-warning-border);
+	background-color: var(--nr-warning-bg);
+	color: var(--nr-warning);
+}
+
+.nr-card-excerpt {
+	margin-bottom: 5px;
+	color: var(--text-muted);
+	font-size: var(--nr-fs-sm);
+	line-height: 1.45;
+	overflow: hidden;
+	display: -webkit-box;
+	-webkit-line-clamp: 2;
+	-webkit-box-orient: vertical;
+}
+
+.nr-card-note {
+	margin-bottom: 6px;
+	padding: 5px 8px;
+	border-left: 2px solid var(--interactive-accent);
+	border-radius: 0 var(--nr-radius-sm) var(--nr-radius-sm) 0;
+	background-color: var(--background-secondary);
+	color: var(--text-normal);
+	font-size: var(--nr-fs-sm);
+	line-height: 1.5;
+	overflow-wrap: anywhere;
+}
+
+.nr-card-note > *:first-child {
+	margin-top: 0;
+}
+
+.nr-card-note > *:last-child {
+	margin-bottom: 0;
+}
+
+.nr-card-note p {
+	margin: 0.25em 0;
+}
+
+.nr-card-actions {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	opacity: 0;
+	transition: opacity var(--nr-fast);
+}
+
+.nr-card:hover .nr-card-actions,
+.nr-card:focus-within .nr-card-actions {
+	opacity: 1;
+}
+
+@media (hover: none), (pointer: coarse) {
+	.nr-card-actions {
+		opacity: 1;
+	}
+}
+
+body.is-mobile .nr-card-actions {
+	opacity: 1;
+}
+
+.nr-drawer button.nr-card-btn {
+	display: inline-flex;
+	align-items: center;
+	gap: 4px;
+	height: 24px;
+	padding: 0 8px;
+	border: 1px solid var(--nr-border);
+	border-radius: var(--nr-radius-sm);
+	background-color: transparent;
+	color: var(--text-muted);
+	font-size: 11px;
+	cursor: pointer;
+	box-shadow: none;
+	white-space: nowrap;
+}
+
+.nr-drawer button.nr-card-btn--icon {
+	width: 24px;
+	padding: 0;
+	justify-content: center;
+}
+
+.nr-drawer button.nr-card-btn svg {
+	width: 12px;
+	height: 12px;
+}
+
+.nr-drawer button.nr-card-btn:hover {
+	background-color: var(--nr-hover);
+	color: var(--text-normal);
+	border-color: var(--interactive-accent);
+}
+
+.nr-drawer button.nr-card-btn.is-resolved {
+	border-color: var(--nr-success-border);
+	color: var(--nr-success);
+}
+
+.nr-drawer button.nr-card-btn--danger:hover {
+	border-color: var(--nr-danger-border);
+	color: var(--nr-danger);
+	background-color: var(--nr-danger-bg);
+}
+
+/* ==========================================================================
+   14. 清除确认弹窗
+   ========================================================================== */
+
+.nr-backdrop {
+	position: fixed;
+	inset: 0;
+	background-color: rgba(0, 0, 0, 0.22);
+	backdrop-filter: blur(1.5px);
+	-webkit-backdrop-filter: blur(1.5px);
+	z-index: calc(var(--layer-modal, 40) - 1);
+	animation: nr-backdrop-in 0.14s var(--nr-ease);
+}
+
+@keyframes nr-backdrop-in {
+	from {
+		opacity: 0;
+	}
+	to {
+		opacity: 1;
+	}
+}
+
+.nr-dialog {
+	width: 380px;
+	max-width: 92vw;
+	padding: 14px 16px 12px;
+	border: 1px solid var(--nr-border);
+	border-radius: var(--nr-radius-lg);
+	background-color: var(--nr-surface);
+	box-shadow: var(--nr-shadow-lg);
+	z-index: var(--layer-modal, 40);
+	animation: nr-pop-in 0.16s var(--nr-ease);
+}
+
+.nr-dialog-title {
+	margin-bottom: 8px;
+	font-size: var(--nr-fs-md);
+	font-weight: 600;
+	color: var(--text-normal);
+}
+
+.nr-dialog-warn {
+	margin-bottom: 8px;
+	padding: 6px 9px;
+	border-radius: var(--nr-radius-sm);
+	background-color: var(--nr-warning-bg);
+	border: 1px solid var(--nr-warning-border);
+	color: var(--nr-warning);
+	font-size: var(--nr-fs-sm);
+	line-height: 1.45;
+}
+
+.nr-dialog-stats {
+	margin-bottom: 6px;
+	color: var(--text-muted);
+	font-size: var(--nr-fs-sm);
+	line-height: 1.5;
+}
+
+.nr-dialog-note {
+	margin-bottom: 12px;
+	color: var(--text-faint);
+	font-size: 11px;
+	line-height: 1.5;
+}
+
+.nr-dialog-actions {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+}
+
+/* ==========================================================================
+   15. 撤销 Notice
+   ========================================================================== */
+
+.nr-notice-text {
+	margin-right: 10px;
+}
+
+.notice button.nr-notice-undo {
+	margin-left: 4px;
+	padding: 2px 9px;
+	border: 1px solid var(--interactive-accent);
+	border-radius: var(--nr-radius-full);
+	background-color: transparent;
+	color: var(--interactive-accent);
+	font-size: var(--nr-fs-sm);
+	cursor: pointer;
+	box-shadow: none;
+}
+
+.notice button.nr-notice-undo:hover {
+	background-color: var(--interactive-accent);
+	color: var(--text-on-accent);
+}
+
+/* ==========================================================================
+   16. 设置页
+   ========================================================================== */
+
+.nr-settings-desc {
+	margin: 4px 0 12px;
+	color: var(--text-muted);
+	font-size: var(--nr-fs-md);
+	line-height: 1.55;
+}
+
+.nr-settings-status-actions {
+	display: flex;
+	flex-wrap: wrap;
+	justify-content: flex-end;
+	gap: 6px;
+	margin: 0 0 8px;
+}
+
+.nr-settings-status-cols {
+	display: flex;
+	align-items: center;
+	gap: 8px;
+	padding: 0 8px 4px;
+	font-size: var(--nr-fs-xs);
+	color: var(--text-faint);
+}
+
+.nr-settings-status-cols .nr-col-ico {
+	flex: 0 0 22px;
+}
+
+.nr-settings-status-cols .nr-col-name {
+	flex: 1 1 120px;
+	min-width: 80px;
+}
+
+.nr-settings-status-cols .nr-col-color {
+	flex: 0 0 30px;
+	text-align: center;
+}
+
+.nr-settings-status-cols .nr-col-icon {
+	flex: 0 0 110px;
+}
+
+.nr-settings-status-cols .nr-col-done {
+	flex: 0 0 68px;
+}
+
+.nr-settings-status-cols .nr-col-act {
+	flex: 0 0 82px;
+}
+
+.nr-settings-status-list {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin: 8px 0 12px;
+}
+
+.nr-settings-status-row {
+	display: flex;
+	flex-wrap: wrap;
+	align-items: center;
+	gap: 8px;
+	padding: 6px 8px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--nr-radius-md);
+	background-color: var(--background-secondary);
+}
+
+.nr-settings-status-ico {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	width: 22px;
+	height: 22px;
+	border-radius: 50%;
+	background-color: var(--nr-color);
+	color: var(--nr-color-fg, #ffffff);
+	flex-shrink: 0;
+}
+
+.nr-settings-status-ico svg {
+	width: 13px;
+	height: 13px;
+}
+
+.nr-settings-input {
+	flex: 1 1 120px;
+	min-width: 80px;
+	height: 26px;
+	padding: 0 8px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--nr-radius-sm);
+	background-color: var(--background-primary);
+	color: var(--text-normal);
+	font-size: var(--nr-fs-md);
+}
+
+.nr-settings-icon {
+	flex: 0 0 110px;
+	font-family: var(--font-monospace);
+	font-size: var(--nr-fs-sm);
+}
+
+.nr-settings-color {
+	width: 30px;
+	height: 26px;
+	padding: 0;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--nr-radius-sm);
+	background: transparent;
+	cursor: pointer;
+}
+
+.nr-settings-input.is-invalid {
+	border-color: var(--nr-danger);
+}
+
+.nr-settings-icon-err {
+	flex: 1 1 100%;
+	padding-left: 30px;
+	font-size: var(--nr-fs-xs);
+	color: var(--nr-danger);
+	line-height: 1.4;
+}
+
+.nr-settings-done {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+	font-size: var(--nr-fs-sm);
+	color: var(--text-muted);
+	white-space: nowrap;
+	cursor: pointer;
+}
+
+.nr-settings-move-group {
+	display: inline-flex;
+	align-items: center;
+	gap: 2px;
+}
+
+.nr-settings button.nr-settings-move,
+.nr-settings button.nr-settings-del {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: none;
+	border-radius: var(--nr-radius-sm);
+	background-color: transparent;
+	color: var(--text-faint);
+	cursor: pointer;
+	box-shadow: none;
+}
+
+.nr-settings button.nr-settings-move svg,
+.nr-settings button.nr-settings-del svg {
+	width: 14px;
+	height: 14px;
+}
+
+.nr-settings button.nr-settings-move:hover:not(:disabled) {
+	background-color: var(--nr-hover);
+	color: var(--text-normal);
+}
+
+.nr-settings button.nr-settings-move:disabled {
+	opacity: 0.3;
+	cursor: default;
+}
+
+.nr-settings button.nr-settings-del:hover {
+	background-color: var(--nr-danger-bg);
+	color: var(--nr-danger);
+}
+
+.nr-settings-data {
+	display: flex;
+	flex-direction: column;
+	gap: 4px;
+	margin: 6px 0 10px;
+	padding: 8px 10px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--nr-radius-md);
+	background-color: var(--background-secondary);
+}
+
+.nr-settings-data code {
+	font-size: var(--nr-fs-sm);
+	color: var(--text-normal);
+	overflow-wrap: anywhere;
+}
+
+.nr-settings-data-count {
+	font-size: var(--nr-fs-sm);
+	color: var(--text-muted);
+}
+
+.nr-settings-data-actions {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 6px;
+	margin-top: 4px;
+}
+
+.nr-settings-checks {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 8px 14px;
+	margin: 4px 0 12px;
+	padding: 8px 10px;
+	border: 1px solid var(--background-modifier-border);
+	border-radius: var(--nr-radius-md);
+	background-color: var(--background-secondary);
+}
+
+.nr-settings-check {
+	display: inline-flex;
+	align-items: center;
+	gap: 5px;
+	font-size: var(--nr-fs-sm);
+	color: var(--text-normal);
+	cursor: pointer;
+}
+
+.nr-settings-keys {
+	display: flex;
+	flex-direction: column;
+	gap: 6px;
+	margin-bottom: 8px;
+}
+
+.nr-settings-cmd-list {
+	display: flex;
+	flex-direction: column;
+	gap: 3px;
+	margin: 4px 0 8px;
+	padding-left: 2px;
+}
+
+.nr-settings-cmd {
+	font-size: 12px;
+	color: var(--text-muted);
+}
+
+.nr-settings-cmd::before {
+	content: '·';
+	margin-right: 6px;
+	color: var(--text-faint);
+}
+
+/* ==========================================================================
+   17. 窄窗口 / 触屏热区 / 减弱动画适配
+   ========================================================================== */
+
+@media (max-width: 700px) {
+	.view-content.nr-shell-on.nr-drawer-open {
+		grid-template-columns: minmax(0, 1fr) min(var(--nr-drawer-width, 250px), 60%);
+	}
+
+	.nr-progress-track {
+		width: 48px;
+	}
+
+	.nr-settings-status-cols {
+		display: none;
+	}
+}
+
+@media (pointer: coarse) {
+	.nr-topbar button.nr-tool,
+	.nr-sel-toolbar button.nr-sel-btn,
+	.nr-capsule button.nr-cap-btn,
+	.nr-inline-bar button.nr-tip-btn,
+	.nr-drawer button.nr-card-btn,
+	.nr-drawer button.nr-drawer-close,
+	.nr-popover button.nr-popover-x {
+		min-width: 36px;
+		min-height: 36px;
+	}
+
+	.nr-drawer button.nr-drawer-tab {
+		min-height: 34px;
+	}
+
+	.nr-topbar button.nr-chip {
+		height: 32px;
+		padding: 0 10px;
+	}
+
+	.nr-sel-toolbar button.nr-sel-color {
+		width: 24px;
+		height: 24px;
+	}
+
+	.nr-memo-resize--bl,
+	.nr-memo-resize--br {
+		width: 22px;
+		height: 22px;
+	}
+}
+
+body.is-mobile .nr-topbar button.nr-tool,
+body.is-mobile .nr-sel-toolbar button.nr-sel-btn,
+body.is-mobile .nr-capsule button.nr-cap-btn,
+body.is-mobile .nr-inline-bar button.nr-tip-btn,
+body.is-mobile .nr-drawer button.nr-card-btn,
+body.is-mobile .nr-drawer button.nr-drawer-close,
+body.is-mobile .nr-popover button.nr-popover-x {
+	min-width: 36px;
+	min-height: 36px;
+}
+
+body.is-mobile .nr-drawer button.nr-drawer-tab {
+	min-height: 34px;
+}
+
+body.is-mobile .nr-sel-toolbar button.nr-sel-color {
+	width: 24px;
+	height: 24px;
+}
+
+body.is-mobile .nr-memo-resize--bl,
+body.is-mobile .nr-memo-resize--br {
+	width: 22px;
+	height: 22px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+	.nr-capsule,
+	.nr-sel-toolbar,
+	.nr-popover,
+	.nr-dialog,
+	.nr-backdrop,
+	.nr-inline-bar,
+	.cm-line.nr-line--pulse {
+		animation: none !important;
+	}
+
+	.nr-progress-fill,
+	.nr-dot,
+	.nr-dot-badge,
+	.nr-dot-ghost,
+	.nr-dot-derived,
+	.nr-inline-badge,
+	.nr-card,
+	.nr-card-actions,
+	.nr-btn,
+	.nr-chip,
+	.nr-cap-btn,
+	.nr-note-chip,
+	.nr-memo-card,
+	.nr-drawer-resizer,
+	.nr-sel-color,
+	.cm-line.nr-line--dim {
+		transition: none !important;
+	}
+
+	.nr-topbar button.nr-chip:active,
+	.nr-topbar button.nr-tool:active,
+	.nr-capsule button.nr-cap-btn:active,
+	.nr-sel-toolbar button.nr-sel-btn:active,
+	.nr-drawer button.nr-card-btn:active,
+	.nr-inline-tip button.nr-tip-btn:active,
+	.nr-inline-bar button.nr-tip-btn:active,
+	button.nr-btn:active {
+		transform: none !important;
+	}
+}

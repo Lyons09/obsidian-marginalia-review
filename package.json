@@ -1,6 +1,6 @@
 {
 	"name": "obsidian-marginalia-review",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"description": "Non-invasive margin review for long notes: paragraph progress inheritance, inline marks and comments, floating note memo, and AI-ready feedback export.",
 	"main": "main.js",
 	"scripts": {

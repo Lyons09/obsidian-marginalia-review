@@ -2,7 +2,7 @@
  * Marginalia Review · 15-i18n
  * 零依赖中英文国际化（默认回退 en）。
  * 语言选择顺序：设置项 language ('en'|'zh') -> Obsidian getLanguage() ->
- *               window.moment.locale() -> localStorage.language -> navigator.language -> 'en'
+ *               window.moment.locale() -> navigator.language -> 'en'
  * ========================================================================== */
 
 let nrActiveLocale = 'en';
@@ -34,15 +34,6 @@ function nrDetectLocale() {
 				typeof window.moment.locale === 'function'
 			) {
 				raw = window.moment.locale() || '';
-			}
-		} catch (e) {
-			/* 忽略 */
-		}
-	}
-	if (!raw) {
-		try {
-			if (typeof window !== 'undefined' && window.localStorage) {
-				raw = window.localStorage.getItem('language') || '';
 			}
 		} catch (e) {
 			/* 忽略 */

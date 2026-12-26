@@ -193,10 +193,11 @@ button.nr-btn:active {
    2. view-content 三段式布局（顶栏 / 编辑器 / 抽屉）
    ========================================================================== */
 
+.workspace-leaf-content[data-type='markdown'] > .view-content.nr-shell-on,
 .view-content.nr-shell-on {
 	--nr-topbar-height: 34px;
 	position: relative;
-	display: grid !important;
+	display: grid;
 	grid-template-columns: minmax(0, 1fr);
 	grid-template-rows: auto minmax(0, 1fr);
 	overflow: hidden;
@@ -494,8 +495,9 @@ button.nr-btn:active {
 
 /* Obsidian 关闭行号时会把 .cm-gutters 整体 display:none，
    审阅模式必须把它拉回来，否则边槽直接消失。 */
+.markdown-source-view.mod-cm6 .cm-editor.nr-on .cm-gutters,
 .cm-editor.nr-on .cm-gutters {
-	display: flex !important;
+	display: flex;
 	flex-direction: row;
 }
 
@@ -503,8 +505,9 @@ button.nr-btn:active {
    用户本来关着行号，或选了「审阅时隐藏行号」时才藏。
    绝不再用 `:not(.show-line-numbers)` 猜——那个类不在
    .markdown-source-view 上，会误伤开启行号的用户。 */
+.markdown-source-view.mod-cm6 .cm-editor.nr-on.nr-hide-linenums .cm-gutters .cm-lineNumbers,
 .cm-editor.nr-on.nr-hide-linenums .cm-gutters .cm-lineNumbers {
-	display: none !important;
+	display: none;
 }
 
 .cm-editor.nr-on .cm-gutter.nr-gutter {
@@ -1241,14 +1244,14 @@ body.is-mobile .cm-editor.nr-on .cm-gutter.nr-gutter .nr-dot {
 	padding: 0 2px;
 }
 
-.nr-sel-toolbar button.nr-sel-color {
+body .nr-sel-toolbar button.nr-sel-color {
 	width: 15px;
 	height: 15px;
 	padding: 0;
 	border-radius: 50%;
 	border: 1px solid transparent;
-	background-color: var(--nr-swatch) !important;
-	background-image: none !important;
+	background-color: var(--nr-swatch);
+	background-image: none;
 	cursor: pointer;
 	box-shadow: none;
 	transition: transform var(--nr-fast) var(--nr-ease), box-shadow var(--nr-fast) var(--nr-ease);
@@ -1259,8 +1262,8 @@ body.is-mobile .cm-editor.nr-on .cm-gutter.nr-gutter .nr-dot {
 }
 
 /* 当前激活色：醒目外圈 */
-.nr-sel-toolbar button.nr-sel-color.is-active {
-	box-shadow: 0 0 0 2px var(--background-primary), 0 0 0 3.5px var(--nr-swatch) !important;
+body .nr-sel-toolbar button.nr-sel-color.is-active {
+	box-shadow: 0 0 0 2px var(--background-primary), 0 0 0 3.5px var(--nr-swatch);
 }
 
 /* ==========================================================================
@@ -1485,10 +1488,10 @@ body.is-mobile .cm-editor.nr-on .cm-gutter.nr-gutter .nr-dot {
 	cursor: grabbing;
 }
 
-body.nr-dragging-memo,
-body.nr-dragging-memo * {
-	user-select: none !important;
-	cursor: grabbing !important;
+html body.nr-dragging-memo,
+html body.nr-dragging-memo * {
+	user-select: none;
+	cursor: grabbing;
 }
 
 .nr-memo-resize--l {
@@ -1551,9 +1554,9 @@ body.nr-dragging-memo * {
 	border-color: var(--interactive-accent);
 }
 
-body.nr-resizing-memo,
-body.nr-resizing-memo * {
-	user-select: none !important;
+html body.nr-resizing-memo,
+html body.nr-resizing-memo * {
+	user-select: none;
 }
 
 .nr-popover-excerpt {
@@ -1747,10 +1750,10 @@ button.nr-btn.nr-btn--wide {
 	opacity: 0.55;
 }
 
-body.nr-resizing-drawer,
-body.nr-resizing-drawer * {
-	cursor: col-resize !important;
-	user-select: none !important;
+html body.nr-resizing-drawer,
+html body.nr-resizing-drawer * {
+	cursor: col-resize;
+	user-select: none;
 }
 
 .nr-drawer-head {
@@ -2765,46 +2768,46 @@ body.is-mobile .nr-memo-resize--br {
 }
 
 @media (prefers-reduced-motion: reduce) {
-	.nr-capsule,
-	.nr-sel-toolbar,
-	.nr-popover,
-	.nr-dialog,
-	.nr-backdrop,
-	.nr-inline-bar,
-	.cm-line.nr-line--pulse {
-		animation: none !important;
+	body .nr-capsule,
+	body .nr-sel-toolbar,
+	body .nr-popover,
+	body .nr-dialog,
+	body .nr-backdrop,
+	body .nr-inline-bar,
+	body .cm-line.nr-line--pulse {
+		animation: none;
 	}
 
-	.nr-progress-fill,
-	.nr-dot,
-	.nr-dot-badge,
-	.nr-dot-ghost,
-	.nr-dot-derived,
-	.nr-inline-badge,
-	.nr-card,
-	.nr-card-actions,
-	.nr-btn,
-	.nr-chip,
-	.nr-cap-btn,
-	.nr-note-chip,
-	.nr-memo-card,
-	.nr-memo-grip,
-	.nr-drawer-resizer,
-	.nr-export-check,
-	.nr-export-edit-btn,
-	.nr-sel-color,
-	.cm-line.nr-line--dim {
-		transition: none !important;
+	body .nr-progress-fill,
+	body .nr-dot,
+	body .nr-dot-badge,
+	body .nr-dot-ghost,
+	body .nr-dot-derived,
+	body .nr-inline-badge,
+	body .nr-card,
+	body .nr-card-actions,
+	body .nr-btn,
+	body .nr-chip,
+	body .nr-cap-btn,
+	body .nr-note-chip,
+	body .nr-memo-card,
+	body .nr-memo-grip,
+	body .nr-drawer-resizer,
+	body .nr-export-check,
+	body .nr-export-edit-btn,
+	body .nr-sel-color,
+	body .cm-line.nr-line--dim {
+		transition: none;
 	}
 
-	.nr-topbar button.nr-chip:active,
-	.nr-topbar button.nr-tool:active,
-	.nr-capsule button.nr-cap-btn:active,
-	.nr-sel-toolbar button.nr-sel-btn:active,
-	.nr-drawer button.nr-card-btn:active,
-	.nr-inline-tip button.nr-tip-btn:active,
-	.nr-inline-bar button.nr-tip-btn:active,
-	button.nr-btn:active {
-		transform: none !important;
+	body .nr-topbar button.nr-chip:active,
+	body .nr-topbar button.nr-tool:active,
+	body .nr-capsule button.nr-cap-btn:active,
+	body .nr-sel-toolbar button.nr-sel-btn:active,
+	body .nr-drawer button.nr-card-btn:active,
+	body .nr-inline-tip button.nr-tip-btn:active,
+	body .nr-inline-bar button.nr-tip-btn:active,
+	body button.nr-btn:active {
+		transform: none;
 	}
 }

@@ -1,7 +1,7 @@
 {
 	"id": "marginalia-review",
 	"name": "Marginalia Review",
-	"version": "1.0.0",
+	"version": "1.0.1",
 	"minAppVersion": "1.8.0",
 	"description": "Non-invasive margin review for long notes: paragraph progress inheritance, inline marks and comments, floating note memo, and AI-ready feedback export.",
 	"author": "Lyons09",

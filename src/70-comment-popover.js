@@ -269,9 +269,58 @@ function nrOpenCommentPopover(opts) {
 	return { el, close, get value() { return area.value; } };
 }
 
+/** 计算整篇备忘悬浮窗相对于正文容器的固定坐标 */
+function nrComputeMemoCoords(containerRect, win, w, h, position, customPos, bottomSafeInset) {
+	const vw = (win && win.innerWidth) || 1024;
+	const vh = (win && win.innerHeight) || 768;
+	const pad = 16;
+	const c =
+		containerRect && containerRect.width > 0 && containerRect.height > 0
+			? containerRect
+			: { left: 0, top: 0, right: vw, bottom: vh, width: vw, height: vh };
+	const minLeft = c.left + pad;
+	const maxLeft = Math.max(minLeft, c.right - w - pad);
+	const minTop = c.top + pad;
+	const bottomExtra = typeof bottomSafeInset === 'number' && bottomSafeInset > 0 ? bottomSafeInset : 0;
+	const maxTop = Math.max(minTop, c.bottom - h - pad - bottomExtra);
+
+	let left;
+	let top;
+	if (position === 'top-left') {
+		left = minLeft;
+		top = minTop;
+	} else if (position === 'bottom-left') {
+		left = minLeft;
+		top = maxTop;
+	} else if (position === 'bottom-right') {
+		left = maxLeft;
+		top = maxTop;
+	} else if (
+		position === 'custom' &&
+		customPos &&
+		typeof customPos.rx === 'number' &&
+		Number.isFinite(customPos.rx) &&
+		typeof customPos.ry === 'number' &&
+		Number.isFinite(customPos.ry)
+	) {
+		const rx = nrClamp(customPos.rx, 0, 1);
+		const ry = nrClamp(customPos.ry, 0, 1);
+		left = minLeft + (maxLeft - minLeft) * rx;
+		top = minTop + (maxTop - minTop) * ry;
+	} else {
+		left = maxLeft;
+		top = minTop;
+	}
+
+	left = nrClamp(left, 8, Math.max(8, vw - w - 8));
+	top = nrClamp(top, 8, Math.max(8, vh - h - 8));
+	return { left: Math.round(left), top: Math.round(top), minLeft, maxLeft, minTop, maxTop };
+}
+
 /**
- * 整篇备忘（Note Memo）悬浮草稿纸：支持 Markdown 预览 / 编辑切换、
- * 预览态勾选任务框实时写回原文、边缘与角落拖拽调整大小并持久化、500ms 防抖自动保存。
+ * 整篇备忘（Note Memo）悬浮草稿纸：支持非模态常驻悬浮、标题栏拖拽移动并记住位置、
+ * 双击标题栏复位、Markdown 预览 / 编辑切换、预览态勾选任务框实时写回原文、
+ * 四边与角落拖拽调整大小并持久化、500ms 防抖自动保存。
  */
 function nrOpenMemoPopover(opts) {
 	nrCloseActivePopover();
@@ -289,7 +338,6 @@ function nrOpenMemoPopover(opts) {
 	const el = doc.createElement('div');
 	el.className = 'nr-popover nr-memo-popover';
 	el.setAttribute('role', 'dialog');
-	el.setAttribute('aria-modal', 'true');
 	const titleId = nrUid('nr_memo_title');
 	el.setAttribute('aria-labelledby', titleId);
 	el.style.width = `${Math.round(initW)}px`;
@@ -297,6 +345,7 @@ function nrOpenMemoPopover(opts) {
 
 	const head = doc.createElement('div');
 	head.className = 'nr-popover-head';
+	head.title = nrT('memo.dragHint');
 	const title = doc.createElement('span');
 	title.className = 'nr-popover-title';
 	title.id = titleId;
@@ -434,12 +483,20 @@ function nrOpenMemoPopover(opts) {
 	};
 
 	let activeResizeCleanup = null;
+	let activeDragCleanup = null;
 	let disposed = false;
-	let unbindDismiss = null;
-	let unbindFocusTrap = null;
 	const dispose = () => {
 		if (disposed) return;
 		disposed = true;
+		if (activeDragCleanup) {
+			const off = activeDragCleanup;
+			activeDragCleanup = null;
+			try {
+				off();
+			} catch (e) {
+				/* 忽略 */
+			}
+		}
 		if (activeResizeCleanup) {
 			const off = activeResizeCleanup;
 			activeResizeCleanup = null;
@@ -452,8 +509,6 @@ function nrOpenMemoPopover(opts) {
 		flushSave();
 		nrUnloadRenderComponent(previewComp);
 		previewComp = null;
-		if (unbindDismiss) unbindDismiss();
-		if (unbindFocusTrap) unbindFocusTrap();
 		if (el.parentNode) el.parentNode.removeChild(el);
 		if (nrActivePopover && nrActivePopover.el === el) nrActivePopover = null;
 	};
@@ -584,7 +639,125 @@ function nrOpenMemoPopover(opts) {
 		nrTimerSet(saveTimer, win, flushSave, 500);
 	});
 
-	// 拖拽调整大小（左侧 / 底部 / 左下角 / 右下角）
+	const getContainerRect = () => {
+		const vw = (win && win.innerWidth) || 1024;
+		const vh = (win && win.innerHeight) || 768;
+		if (opts.containerEl && opts.containerEl.isConnected && typeof opts.containerEl.getBoundingClientRect === 'function') {
+			const r = opts.containerEl.getBoundingClientRect();
+			if (r && r.width > 0 && r.height > 0) return r;
+		}
+		if (opts.rect && opts.rect.width > 0 && opts.rect.height > 0) return opts.rect;
+		if (anchorEl && anchorEl.isConnected && typeof anchorEl.getBoundingClientRect === 'function') {
+			const r = anchorEl.getBoundingClientRect();
+			if (r && r.width > 0 && r.height > 0) return r;
+		}
+		return { left: 0, top: 0, right: vw, bottom: vh, width: vw, height: vh };
+	};
+
+	const getBottomSafeInset = (containerRect) => {
+		if (!doc || typeof doc.querySelector !== 'function') return 0;
+		const statusBar = doc.querySelector('.status-bar');
+		if (!statusBar || typeof statusBar.getBoundingClientRect !== 'function') return 0;
+		const sRect = statusBar.getBoundingClientRect();
+		const overlaps =
+			sRect.width > 0 &&
+			sRect.height > 0 &&
+			sRect.left < containerRect.right - 2 &&
+			sRect.right > containerRect.left + 2 &&
+			sRect.top < containerRect.bottom &&
+			sRect.bottom > containerRect.top;
+		return overlaps ? nrClamp(Math.ceil(containerRect.bottom - sRect.top) + 6, 0, 72) : 0;
+	};
+
+	const isHeaderActionTarget = (target) =>
+		!!(target && typeof target.closest === 'function' && target.closest('button, .nr-popover-head-actions'));
+
+	// 标题栏拖拽移动位置（松手后按相对比例回调持久化）
+	head.addEventListener('pointerdown', (ev) => {
+		if (ev.button !== undefined && ev.button !== 0) return;
+		if (isHeaderActionTarget(ev.target)) return;
+		ev.preventDefault();
+		ev.stopPropagation();
+
+		const startX = ev.clientX;
+		const startY = ev.clientY;
+		const startRect = el.getBoundingClientRect();
+		const startLeft = Number.isFinite(startRect.left) ? startRect.left : parseInt(el.style.left, 10) || 0;
+		const startTop = Number.isFinite(startRect.top) ? startRect.top : parseInt(el.style.top, 10) || 0;
+		const curW = startRect.width || parseInt(el.style.width, 10) || initW;
+		const curH = startRect.height || parseInt(el.style.height, 10) || initH;
+		const vw = (win && win.innerWidth) || 1024;
+		const vh = (win && win.innerHeight) || 768;
+
+		let lastLeft = startLeft;
+		let lastTop = startTop;
+
+		el.classList.add('is-dragging');
+		if (doc.body && doc.body.classList) doc.body.classList.add('nr-dragging-memo');
+		try {
+			if (head.setPointerCapture) head.setPointerCapture(ev.pointerId);
+		} catch (e) {
+			/* 忽略 */
+		}
+
+		const onMove = (e) => {
+			lastLeft = nrClamp(startLeft + (e.clientX - startX), 8, Math.max(8, vw - curW - 8));
+			lastTop = nrClamp(startTop + (e.clientY - startY), 8, Math.max(8, vh - curH - 8));
+			el.style.left = `${Math.round(lastLeft)}px`;
+			el.style.top = `${Math.round(lastTop)}px`;
+		};
+
+		let finished = false;
+		const cleanup = () => {
+			if (finished) return;
+			finished = true;
+			doc.removeEventListener('pointermove', onMove);
+			doc.removeEventListener('pointerup', onUp);
+			doc.removeEventListener('pointercancel', onUp);
+			el.classList.remove('is-dragging');
+			if (doc.body && doc.body.classList) doc.body.classList.remove('nr-dragging-memo');
+			try {
+				if (head.releasePointerCapture) head.releasePointerCapture(ev.pointerId);
+			} catch (e) {
+				/* 忽略 */
+			}
+			if (activeDragCleanup === cleanup) activeDragCleanup = null;
+		};
+
+		const onUp = () => {
+			cleanup();
+			const moved = Math.abs(lastLeft - startLeft) > 2 || Math.abs(lastTop - startTop) > 2;
+			if (!moved || !opts.onMove) return;
+			const cRect = getContainerRect();
+			const bottomSafe = getBottomSafeInset(cRect);
+			const bounds = nrComputeMemoCoords(cRect, win, curW, curH, 'top-right', null, bottomSafe);
+			const spanX = bounds.maxLeft - bounds.minLeft;
+			const spanY = bounds.maxTop - bounds.minTop;
+			const rx = spanX > 0 ? nrClamp((lastLeft - bounds.minLeft) / spanX, 0, 1) : 1;
+			const ry = spanY > 0 ? nrClamp((lastTop - bounds.minTop) / spanY, 0, 1) : 0;
+			opts.onMove({ rx, ry });
+		};
+
+		activeDragCleanup = cleanup;
+		doc.addEventListener('pointermove', onMove);
+		doc.addEventListener('pointerup', onUp);
+		doc.addEventListener('pointercancel', onUp);
+	});
+
+	head.addEventListener('dblclick', (ev) => {
+		if (isHeaderActionTarget(ev.target)) return;
+		ev.preventDefault();
+		ev.stopPropagation();
+		const r = el.getBoundingClientRect();
+		const curW = r.width || parseInt(el.style.width, 10) || initW;
+		const curH = r.height || parseInt(el.style.height, 10) || initH;
+		const pos = nrComputeMemoCoords(getContainerRect(), win, curW, curH, 'top-right', null, 0);
+		el.style.left = `${pos.left}px`;
+		el.style.top = `${pos.top}px`;
+		if (opts.onResetPosition) opts.onResetPosition();
+	});
+
+	// 拖拽调整大小（左侧 / 右侧 / 底部 / 左下角 / 右下角）
 	const bindResizeHandle = (dir) => {
 		const handle = doc.createElement('div');
 		handle.className = `nr-memo-resize nr-memo-resize--${dir}`;
@@ -606,7 +779,7 @@ function nrOpenMemoPopover(opts) {
 			const maxW = Math.max(280, Math.min(720, vw - 16));
 			const maxH = Math.max(180, Math.min(640, vh - 16));
 			const resizeLeft = dir === 'l' || dir === 'bl';
-			const resizeRight = dir === 'br';
+			const resizeRight = dir === 'r' || dir === 'br';
 			const resizeBottom = dir === 'b' || dir === 'br' || dir === 'bl';
 
 			let lastW = startW;
@@ -679,16 +852,26 @@ function nrOpenMemoPopover(opts) {
 		el.appendChild(handle);
 	};
 	bindResizeHandle('l');
+	bindResizeHandle('r');
 	bindResizeHandle('b');
 	bindResizeHandle('bl');
 	bindResizeHandle('br');
 
 	doc.body.appendChild(el);
-	const rect = opts.rect || (anchorEl && anchorEl.isConnected ? anchorEl.getBoundingClientRect() : null);
-	if (rect) nrPlaceFloating(el, rect, doc, win, { prefer: 'below', gap: 8, align: 'end', naturalWidth: false });
-
-	unbindDismiss = nrBindDismiss(doc, el, () => close());
-	unbindFocusTrap = nrBindFocusTrap(el);
+	const cRect = getContainerRect();
+	const bottomSafe = getBottomSafeInset(cRect);
+	const initPos = nrComputeMemoCoords(
+		cRect,
+		win,
+		initW,
+		initH,
+		opts.position || 'top-right',
+		opts.customPos || null,
+		bottomSafe
+	);
+	el.style.position = 'fixed';
+	el.style.left = `${initPos.left}px`;
+	el.style.top = `${initPos.top}px`;
 
 	// 已有内容且有插件渲染器时默认预览态（所见即所得），空备忘直接进编辑态
 	const initialMode = area.value.trim() && opts.plugin ? 'preview' : 'edit';

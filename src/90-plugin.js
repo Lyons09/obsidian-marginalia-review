@@ -26,6 +26,7 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		this.registerEditorExtension(nrBuildEditorExtension());
 
 		this.registerEvent(this.app.workspace.on('layout-change', () => this.scheduleSyncAll()));
+		this.registerEvent(this.app.workspace.on('resize', () => this.scheduleSyncAll()));
 		this.registerEvent(
 			this.app.workspace.on('active-leaf-change', () => {
 				nrCloseActivePopover();
@@ -165,6 +166,26 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			merged.memoHeight = 280;
 		} else {
 			merged.memoHeight = nrClamp(Math.round(merged.memoHeight), 180, 640);
+		}
+		const validMemoPos = ['top-right', 'bottom-right', 'top-left', 'bottom-left', 'custom'];
+		if (!validMemoPos.includes(merged.memoPosition)) {
+			merged.memoPosition = 'top-right';
+		}
+		if (
+			raw.memoCustomPos &&
+			typeof raw.memoCustomPos === 'object' &&
+			typeof raw.memoCustomPos.rx === 'number' &&
+			Number.isFinite(raw.memoCustomPos.rx) &&
+			typeof raw.memoCustomPos.ry === 'number' &&
+			Number.isFinite(raw.memoCustomPos.ry)
+		) {
+			merged.memoCustomPos = {
+				rx: nrClamp(raw.memoCustomPos.rx, 0, 1),
+				ry: nrClamp(raw.memoCustomPos.ry, 0, 1),
+			};
+		} else {
+			merged.memoCustomPos = null;
+			if (merged.memoPosition === 'custom') merged.memoPosition = 'top-right';
 		}
 		if (typeof merged.preserveScrollOnExternalEdit !== 'boolean') {
 			merged.preserveScrollOnExternalEdit = true;
@@ -1394,16 +1415,43 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			if (btn && typeof btn.setAttribute === 'function') {
 				btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
 			}
+			if (btn && btn.classList && typeof btn.classList.toggle === 'function') {
+				btn.classList.toggle('is-active', !!expanded);
+			}
 		};
+		const containerEl =
+			(view.contentEl &&
+				typeof view.contentEl.querySelector === 'function' &&
+				(view.contentEl.querySelector('.cm-scroller') ||
+					view.contentEl.querySelector('.markdown-source-view'))) ||
+			view.contentEl;
 		nrOpenMemoPopover({
 			anchorEl: anchorEl || view.contentEl,
+			containerEl,
 			key,
 			plugin: this,
 			sourcePath: this.currentSourcePath(view),
 			width: this.settings.memoWidth,
 			height: this.settings.memoHeight,
+			position: this.settings.memoPosition,
+			customPos: this.settings.memoCustomPos,
 			initialText: value.noteMemo || '',
 			onChange: (txt) => this.setNoteMemoForPath(key, txt, view),
+			onMove: async (pos) => {
+				if (!pos || !Number.isFinite(pos.rx) || !Number.isFinite(pos.ry)) return;
+				this.settings.memoPosition = 'custom';
+				this.settings.memoCustomPos = {
+					rx: nrClamp(pos.rx, 0, 1),
+					ry: nrClamp(pos.ry, 0, 1),
+				};
+				await this.saveSettings();
+			},
+			onResetPosition: async () => {
+				this.settings.memoPosition = 'top-right';
+				this.settings.memoCustomPos = null;
+				await this.saveSettings();
+				new Notice(nrT('memo.positionReset'), 2000);
+			},
 			onResize: async (w, h) => {
 				const nextW = nrClamp(Math.round(w), 280, 720);
 				const nextH = nrClamp(Math.round(h), 180, 640);

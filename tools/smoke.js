@@ -207,10 +207,12 @@ const smokeExports = `
 	nrHideInlineBar,
 	nrOpenCommentPopover,
 	nrOpenMemoPopover,
+	nrComputeMemoCoords,
 	nrIsMemoPopoverOpenFor,
 	nrCloseActivePopover,
 	nrRefreshTopbar,
 	nrRefreshDrawer,
+	nrSyncDrawerBottomInset,
 	nrBuildPendingMarkdown,
 	nrSetLocale,
 	nrGetLocale,
@@ -2738,11 +2740,185 @@ async function runPluginTests() {
 		await h.plugin.loadSettings();
 		assertEq(h.plugin.settings.memoWidth, 420);
 		assertEq(h.plugin.settings.memoHeight, 280);
+		assertEq(h.plugin.settings.memoPosition, 'top-right');
+		assertEq(h.plugin.settings.memoCustomPos, null);
 
-		h.plugin.loadData = async () => ({ memoWidth: 9999, memoHeight: 10 });
+		h.plugin.loadData = async () => ({ memoWidth: 9999, memoHeight: 10, memoPosition: 'bogus', memoCustomPos: { rx: 2.5, ry: -1 } });
 		await h.plugin.loadSettings();
 		assertEq(h.plugin.settings.memoWidth, 720);
 		assertEq(h.plugin.settings.memoHeight, 180);
+		assertEq(h.plugin.settings.memoPosition, 'top-right');
+		assertEq(h.plugin.settings.memoCustomPos, { rx: 1, ry: 0 });
+
+		h.plugin.loadData = async () => ({ memoPosition: 'custom', memoCustomPos: null });
+		await h.plugin.loadSettings();
+		assertEq(h.plugin.settings.memoPosition, 'top-right', '无有效 customPos 时应回退到 top-right');
+	});
+
+	check('nrComputeMemoCoords 支持四角预设、自定义比例与视口钳制', () => {
+		const win = { innerWidth: 1200, innerHeight: 800 };
+		const c = { left: 100, top: 80, right: 1100, bottom: 780, width: 1000, height: 700 };
+		const tr = S.nrComputeMemoCoords(c, win, 400, 260, 'top-right', null, 0);
+		assertEq(tr.left, 684);
+		assertEq(tr.top, 96);
+		const tl = S.nrComputeMemoCoords(c, win, 400, 260, 'top-left', null, 0);
+		assertEq(tl.left, 116);
+		assertEq(tl.top, 96);
+		const br = S.nrComputeMemoCoords(c, win, 400, 260, 'bottom-right', null, 36);
+		assertEq(br.left, 684);
+		assertEq(br.top, 468);
+		const bl = S.nrComputeMemoCoords(c, win, 400, 260, 'bottom-left', null, 0);
+		assertEq(bl.left, 116);
+		assertEq(bl.top, 504);
+		const custom = S.nrComputeMemoCoords(c, win, 400, 260, 'custom', { rx: 0.5, ry: 0.5 }, 0);
+		assertEq(custom.left, 400);
+		assertEq(custom.top, 300);
+		const clamped = S.nrComputeMemoCoords(
+			{ left: 0, top: 0, right: 200, bottom: 100, width: 200, height: 100 },
+			{ innerWidth: 500, innerHeight: 400 },
+			420,
+			280,
+			'top-right',
+			null,
+			0
+		);
+		assertEq(clamped.left, 16);
+		assertEq(clamped.top, 16);
+	});
+
+	check('nrOpenMemoPopover 为非模态悬浮窗，支持标题栏拖拽、双击复位与右侧缩放', () => {
+		const makeNode = (tag) => {
+			const el = makeFakeEl(doc);
+			el.tagName = String(tag || 'div').toUpperCase();
+			el.value = '';
+			el.focus = () => {
+				doc.activeElement = el;
+			};
+			el.setSelectionRange = () => {};
+			el.contains = (t) => t === el || el.children.some((c) => c === t || (c.contains && c.contains(t)));
+			el.querySelectorAll = () => [];
+			el.getBoundingClientRect = () => ({
+				left: parseInt(el.style.left, 10) || 100,
+				top: parseInt(el.style.top, 10) || 100,
+				width: parseInt(el.style.width, 10) || 420,
+				height: parseInt(el.style.height, 10) || 280,
+				right: (parseInt(el.style.left, 10) || 100) + (parseInt(el.style.width, 10) || 420),
+				bottom: (parseInt(el.style.top, 10) || 100) + (parseInt(el.style.height, 10) || 280),
+			});
+			return el;
+		};
+		const doc = {
+			activeElement: null,
+			listeners: {},
+			addEventListener(type, fn) {
+				(this.listeners[type] || (this.listeners[type] = [])).push(fn);
+			},
+			removeEventListener(type, fn) {
+				const list = this.listeners[type] || [];
+				const at = list.indexOf(fn);
+				if (at >= 0) list.splice(at, 1);
+			},
+			createElement: (tag) => makeNode(tag),
+			querySelector: () => null,
+			body: null,
+		};
+		doc.body = makeNode('body');
+		doc.defaultView = {
+			innerWidth: 1200,
+			innerHeight: 800,
+			setTimeout: () => 1,
+			clearTimeout() {},
+		};
+		const container = makeNode('div');
+		container.isConnected = true;
+		container.style.left = '100px';
+		container.style.top = '80px';
+		container.style.width = '1000px';
+		container.style.height = '680px';
+		let moved = null;
+		let resetCount = 0;
+		let resized = null;
+		const pop = S.nrOpenMemoPopover({
+			anchorEl: makeNode('button'),
+			containerEl: container,
+			key: 'drag-memo.md',
+			doc,
+			win: doc.defaultView,
+			width: 400,
+			height: 260,
+			initialText: 'hello',
+			onMove(pos) {
+				moved = pos;
+			},
+			onResetPosition() {
+				resetCount += 1;
+			},
+			onResize(w, h) {
+				resized = { w, h };
+			},
+		});
+		assertEq(pop.el.getAttribute('aria-modal'), null, '悬浮备忘不应为 aria-modal');
+		assertEq(pop.el.style.left, '684px');
+		assertEq(pop.el.style.top, '96px');
+		// 点击外部不应自动关闭
+		const outsideListeners = doc.listeners.pointerdown || [];
+		assertEq(outsideListeners.length, 0, '不应绑定外部点击关闭监听');
+		assertEq(S.nrIsMemoPopoverOpenFor('drag-memo.md'), true);
+
+		// 拖拽标题栏移动
+		const head = pop.el.children.find((c) => c.className === 'nr-popover-head');
+		head.fire('pointerdown', { button: 0, pointerId: 1, clientX: 720, clientY: 110, target: head });
+		doc.listeners.pointermove[0]({ clientX: 620, clientY: 170 });
+		doc.listeners.pointerup[0]({});
+		assertEq(pop.el.style.left, '584px');
+		assertEq(pop.el.style.top, '156px');
+		assert(moved && moved.rx >= 0 && moved.rx <= 1 && moved.ry >= 0 && moved.ry <= 1, '拖动后应回调归一化比例');
+
+		// 右侧缩放手柄
+		const rHandle = pop.el.children.find((c) => String(c.className).includes('nr-memo-resize--r'));
+		assert(rHandle, '应有右侧缩放手柄');
+		rHandle.fire('pointerdown', { button: 0, pointerId: 2, clientX: 984, clientY: 220 });
+		doc.listeners.pointermove[0]({ clientX: 1044, clientY: 220 });
+		doc.listeners.pointerup[0]({});
+		assertEq(pop.el.style.width, '460px');
+		assertEq(resized.w, 460);
+
+		// 双击标题栏复位
+		head.fire('dblclick', { target: head });
+		assertEq(resetCount, 1);
+		assertEq(pop.el.style.left, '624px');
+		assertEq(pop.el.style.top, '96px');
+
+		// Escape 仍可关闭
+		pop.el.fire('keydown', { key: 'Escape', isComposing: false, keyCode: 27, preventDefault() {}, stopPropagation() {} });
+		assertEq(S.nrIsMemoPopoverOpenFor('drag-memo.md'), false);
+	});
+
+	check('nrSyncDrawerBottomInset 在原生状态栏重叠时自动抬高抽屉底部', () => {
+		let sRect = { left: 960, top: 770, right: 1200, bottom: 798, width: 240, height: 28 };
+		const dRect = { left: 950, top: 70, right: 1200, bottom: 800, width: 250, height: 730 };
+		const statusBar = { getBoundingClientRect: () => sRect };
+		const doc = { querySelector: (sel) => (sel === '.status-bar' ? statusBar : null) };
+		const drawer = makeFakeEl(doc);
+		drawer.ownerDocument = doc;
+		drawer.isConnected = true;
+		drawer.getBoundingClientRect = () => dRect;
+		const shell = { drawer, drawerOpen: true };
+
+		const inset = S.nrSyncDrawerBottomInset(shell);
+		assertEq(inset, 36);
+		assertEq(drawer.style.getPropertyValue('--nr-drawer-bottom-inset'), '36px');
+
+		// 状态栏不在抽屉下方时归零
+		sRect = { left: 200, top: 770, right: 440, bottom: 798, width: 240, height: 28 };
+		assertEq(S.nrSyncDrawerBottomInset(shell), 0);
+		assertEq(drawer.style.getPropertyValue('--nr-drawer-bottom-inset'), '0px');
+
+		// 抽屉关闭时归零
+		sRect = { left: 960, top: 770, right: 1200, bottom: 798, width: 240, height: 28 };
+		shell.drawerOpen = false;
+		assertEq(S.nrSyncDrawerBottomInset(shell), 0);
+		assertEq(drawer.style.getPropertyValue('--nr-drawer-bottom-inset'), '0px');
 	});
 
 	check('nrCollectCommentItems 只返回带文字的记录，且抽屉渲染 3 个 Tab 和置顶备忘卡', () => {

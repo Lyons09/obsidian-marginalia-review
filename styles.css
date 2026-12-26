@@ -1449,10 +1449,33 @@ body.is-mobile .cm-editor.nr-on .cm-gutter.nr-gutter .nr-dot {
 	touch-action: none;
 }
 
+.nr-memo-popover > .nr-popover-head {
+	cursor: grab;
+	user-select: none;
+}
+
+.nr-memo-popover.is-dragging > .nr-popover-head {
+	cursor: grabbing;
+}
+
+body.nr-dragging-memo,
+body.nr-dragging-memo * {
+	user-select: none !important;
+	cursor: grabbing !important;
+}
+
 .nr-memo-resize--l {
 	top: 10px;
 	bottom: 14px;
 	left: -3px;
+	width: 6px;
+	cursor: ew-resize;
+}
+
+.nr-memo-resize--r {
+	top: 10px;
+	bottom: 14px;
+	right: -3px;
 	width: 6px;
 	cursor: ew-resize;
 }
@@ -1794,7 +1817,7 @@ body.nr-resizing-drawer * {
 	display: flex;
 	align-items: center;
 	gap: 6px;
-	padding: 8px 10px 10px;
+	padding: 8px 10px calc(10px + var(--nr-drawer-bottom-inset, 0px));
 	border-top: 1px solid var(--nr-border);
 }
 

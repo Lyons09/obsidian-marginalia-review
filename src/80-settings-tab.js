@@ -141,6 +141,24 @@ class NrSettingsTab extends PluginSettingTab {
 					})
 			);
 
+		new Setting(containerEl)
+			.setName(nrT('settings.memoPosName'))
+			.setDesc(nrT('settings.memoPosDesc'))
+			.addDropdown((dropdown) => {
+				dropdown.addOption('top-right', nrT('settings.memoPosTopRight'));
+				dropdown.addOption('bottom-right', nrT('settings.memoPosBottomRight'));
+				dropdown.addOption('top-left', nrT('settings.memoPosTopLeft'));
+				dropdown.addOption('bottom-left', nrT('settings.memoPosBottomLeft'));
+				dropdown.addOption('custom', nrT('settings.memoPosCustom'));
+				const cur = this.plugin.settings.memoPosition || 'top-right';
+				dropdown.setValue(cur);
+				dropdown.onChange(async (value) => {
+					this.plugin.settings.memoPosition = value;
+					if (value !== 'custom') this.plugin.settings.memoCustomPos = null;
+					await this.plugin.saveSettings();
+				});
+			});
+
 		new Setting(containerEl).setName(nrT('settings.headingBehavior')).setHeading();
 
 		new Setting(containerEl)

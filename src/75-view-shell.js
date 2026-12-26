@@ -251,6 +251,7 @@ function nrRefreshTopbar(plugin, view, value) {
 		.map((k) => `${k}:${counts[k]}`)
 		.join(',');
 	const memoText = String(value.noteMemo || '').trim();
+	const memoOpen = nrIsMemoPopoverOpenFor(view.file ? view.file.path : '');
 	const sig = [
 		nrGetLocale(),
 		value.rev || 0,
@@ -265,6 +266,7 @@ function nrRefreshTopbar(plugin, view, value) {
 		value.autoMark ? 1 : 0,
 		value.inlineMarks.length,
 		nrPathHashHex(memoText),
+		memoOpen ? 1 : 0,
 		shell.drawerOpen ? 1 : 0,
 	].join('|');
 	if (shell.topSig === sig) return;
@@ -380,7 +382,8 @@ function nrRefreshTopbar(plugin, view, value) {
 	);
 	memoBtn.setAttribute('data-act', 'memo');
 	memoBtn.setAttribute('aria-haspopup', 'dialog');
-	memoBtn.setAttribute('aria-expanded', nrIsMemoPopoverOpenFor(view.file ? view.file.path : '') ? 'true' : 'false');
+	memoBtn.setAttribute('aria-expanded', memoOpen ? 'true' : 'false');
+	if (memoOpen) memoBtn.classList.add('is-active');
 	if (memoText) memoBtn.classList.add('nr-has-data');
 	tools.appendChild(memoBtn);
 
@@ -412,6 +415,57 @@ function nrRefreshTopbar(plugin, view, value) {
  * 抽屉
  * -------------------------------------------------------------------------- */
 
+function nrSyncDrawerBottomInset(shell) {
+	if (!shell || !shell.drawer || !shell.drawer.style || typeof shell.drawer.style.setProperty !== 'function') {
+		return 0;
+	}
+	const isMobile = !!(nrObsidian && nrObsidian.Platform && nrObsidian.Platform.isMobile);
+	if (!shell.drawerOpen || isMobile || !shell.drawer.isConnected) {
+		shell.drawer.style.setProperty('--nr-drawer-bottom-inset', '0px');
+		return 0;
+	}
+	const env = nrGetDomEnv(shell.drawer);
+	const doc = env && env.doc;
+	if (!doc || typeof doc.querySelector !== 'function') {
+		shell.drawer.style.setProperty('--nr-drawer-bottom-inset', '0px');
+		return 0;
+	}
+	const statusBar = doc.querySelector('.status-bar');
+	if (
+		!statusBar ||
+		typeof statusBar.getBoundingClientRect !== 'function' ||
+		typeof shell.drawer.getBoundingClientRect !== 'function'
+	) {
+		shell.drawer.style.setProperty('--nr-drawer-bottom-inset', '0px');
+		return 0;
+	}
+	const sRect = statusBar.getBoundingClientRect();
+	const dRect = shell.drawer.getBoundingClientRect();
+	const overlaps =
+		sRect.width > 0 &&
+		sRect.height > 0 &&
+		dRect.width > 0 &&
+		dRect.height > 0 &&
+		sRect.left < dRect.right - 2 &&
+		sRect.right > dRect.left + 2 &&
+		sRect.top < dRect.bottom &&
+		sRect.bottom > dRect.top;
+	const inset = overlaps ? nrClamp(Math.ceil(dRect.bottom - sRect.top) + 6, 0, 72) : 0;
+	shell.drawer.style.setProperty('--nr-drawer-bottom-inset', `${inset}px`);
+	return inset;
+}
+
+function nrScheduleDrawerInsetSync(shell) {
+	if (!shell || !shell.drawer) return;
+	const env = nrGetDomEnv(shell.drawer);
+	const win = env && env.win;
+	if (win && typeof win.requestAnimationFrame === 'function') {
+		win.requestAnimationFrame(() => nrSyncDrawerBottomInset(shell));
+	} else {
+		nrSyncDrawerBottomInset(shell);
+	}
+}
+
 function nrToggleDrawer(plugin, view, force) {
 	const shell = view.__nrShell;
 	if (!shell) return;
@@ -426,7 +480,9 @@ function nrToggleDrawer(plugin, view, force) {
 	if (next) {
 		shell.drawerSig = '';
 		nrRefreshDrawer(plugin, view);
+		nrScheduleDrawerInsetSync(shell);
 	} else {
+		nrSyncDrawerBottomInset(shell);
 		nrUnloadRenderComponent(shell.renderComp);
 		shell.renderComp = null;
 	}
@@ -862,6 +918,7 @@ function nrStartDrawerResize(plugin, view, ev, resizer) {
 		const delta = startX - e.clientX;
 		const width = nrClamp(startWidth + delta, 180, maxWidth);
 		shell.contentEl.style.setProperty('--nr-drawer-width', `${Math.round(width)}px`);
+		nrSyncDrawerBottomInset(shell);
 	};
 
 	let finished = false;
@@ -878,6 +935,7 @@ function nrStartDrawerResize(plugin, view, ev, resizer) {
 		} catch (e) {
 			/* 忽略 */
 		}
+		nrSyncDrawerBottomInset(shell);
 		const raw = parseInt(shell.contentEl.style.getPropertyValue('--nr-drawer-width'), 10);
 		const width = Number.isFinite(raw) ? nrClamp(raw, 180, 520) : plugin.settings.drawerWidth;
 		if (width !== plugin.settings.drawerWidth) {
@@ -920,12 +978,14 @@ function nrRefreshViewShell(plugin, view) {
 
 	shell.contentEl.classList.toggle('nr-shell-on', enabled);
 	if (!enabled) {
+		if (view.file && nrIsMemoPopoverOpenFor(view.file.path)) nrCloseActivePopover();
 		shell.contentEl.classList.remove('nr-drawer-open');
 		shell.topSig = '';
 		shell.drawerSig = '';
 		if (shell.drawerOpen) {
 			shell.drawerOpen = false;
 		}
+		nrSyncDrawerBottomInset(shell);
 		nrUnloadRenderComponent(shell.renderComp);
 		shell.renderComp = null;
 		return;
@@ -938,6 +998,9 @@ function nrRefreshViewShell(plugin, view) {
 	if (shell.drawerOpen) {
 		shell.contentEl.classList.add('nr-drawer-open');
 		nrRefreshDrawer(plugin, view);
+		nrScheduleDrawerInsetSync(shell);
+	} else {
+		nrSyncDrawerBottomInset(shell);
 	}
 }
 

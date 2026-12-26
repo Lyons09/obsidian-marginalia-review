@@ -70,9 +70,11 @@ const NR_DEFAULT_SETTINGS = {
 	gutterPosition: 'left-of-numbers',
 	/** 右侧汇总抽屉宽度（px） */
 	drawerWidth: 250,
-	/** 整篇备忘浮窗默认宽高（px） */
+	/** 整篇备忘浮窗默认宽高（px）与位置 */
 	memoWidth: 420,
 	memoHeight: 280,
+	memoPosition: 'top-right',
+	memoCustomPos: null,
 	/** 外部改写文档后，是否把阅读位置恢复到原来的段落 */
 	preserveScrollOnExternalEdit: true,
 	/** 「复制给 AI」包含的范围：默认只发整篇备忘与带文字的备注/批注，不发无备注的进度状态 */

@@ -6192,7 +6192,7 @@ function nrToggleDrawer(plugin, view, force) {
 		nrRefreshDrawer(plugin, view);
 		nrScheduleDrawerInsetSync(shell);
 	} else {
-		nrCloseExportPopover();
+		if (nrIsExportPopoverOpenFor(view)) nrCloseExportPopover();
 		nrSyncDrawerBottomInset(shell);
 		nrUnloadRenderComponent(shell.renderComp);
 		shell.renderComp = null;
@@ -6698,7 +6698,7 @@ function nrRefreshViewShell(plugin, view) {
 	shell.contentEl.classList.toggle('nr-shell-on', enabled);
 	if (!enabled) {
 		if (view.file && nrIsMemoPopoverOpenFor(view.file.path)) nrCloseActivePopover();
-		nrCloseExportPopover();
+		if (nrIsExportPopoverOpenFor(view)) nrCloseExportPopover();
 		shell.contentEl.classList.remove('nr-drawer-open');
 		shell.topSig = '';
 		shell.drawerSig = '';
@@ -7150,7 +7150,31 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 		: { left: (win.innerWidth || 1024) - 240, right: (win.innerWidth || 1024) - 16, top: (win.innerHeight || 768) - 44, bottom: (win.innerHeight || 768) - 16, width: 224, height: 28 };
 	nrPlaceFloating(el, rect, doc, win, { prefer: 'above', gap: 6, align: 'end', naturalWidth: false });
 
-	unbind = nrBindDismiss(doc, el, close);
+	let dismissOff = false;
+	const onOutsidePointerDown = (ev) => {
+		if (dismissOff || disposed) return;
+		const t = ev && ev.target;
+		if (el && typeof el.contains === 'function' && el.contains(t)) return;
+		if (anchorEl && typeof anchorEl.contains === 'function' && anchorEl.contains(t)) return;
+		close();
+	};
+	const onDismissKeyDown = (ev) => {
+		if (dismissOff || disposed) return;
+		if (ev.isComposing || ev.keyCode === 229) return;
+		if (ev.key === 'Escape') {
+			ev.preventDefault();
+			ev.stopPropagation();
+			close();
+		}
+	};
+	doc.addEventListener('pointerdown', onOutsidePointerDown, true);
+	doc.addEventListener('keydown', onDismissKeyDown, true);
+	unbind = () => {
+		if (dismissOff) return;
+		dismissOff = true;
+		doc.removeEventListener('pointerdown', onOutsidePointerDown, true);
+		doc.removeEventListener('keydown', onDismissKeyDown, true);
+	};
 	nrActiveExportPopover = { el, view, close };
 	nrSyncExportBtnState(plugin, view);
 	return { el, close };

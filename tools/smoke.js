@@ -212,9 +212,11 @@ const smokeExports = `
 	nrCloseActivePopover,
 	nrRefreshTopbar,
 	nrRefreshDrawer,
+	nrRefreshViewShell,
 	nrSyncDrawerBottomInset,
 	nrCollectExportData,
 	nrOpenExportOptionsPopover,
+	nrIsExportPopoverOpenFor,
 	nrCloseExportPopover,
 	nrBuildPendingMarkdown,
 	nrSetLocale,
@@ -3413,9 +3415,42 @@ async function runPluginTests() {
 		assertEq(h.plugin.settings.exportOptions.includeStatusIds, ['custom4']);
 		assertEq(h.plugin.settings.exportOptions.includeAiPrompt, false);
 		assertEq(saves, 2);
+		assertEq(S.nrIsExportPopoverOpenFor(h.view), true, '连续勾选多项时浮层应保持打开');
 
-		// 点击编辑图标直接跳转设置页并收起浮层
-		const editBtn = promptRow.children.find((c) => c.className === 'nr-export-edit-btn');
+		// 模拟另一个未开启审阅的标签页触发 nrRefreshViewShell（如 saveSettings -> syncAllViews）
+		const attachMockShell = (v) => {
+			const contentEl = doc.createElement('div');
+			contentEl.ownerDocument = doc;
+			const topbar = doc.createElement('div');
+			topbar.isConnected = true;
+			topbar.ownerDocument = doc;
+			const drawer = doc.createElement('div');
+			drawer.ownerDocument = doc;
+			v.contentEl = contentEl;
+			v.__nrShell = { topbar, drawer, contentEl, drawerOpen: false, topSig: '', drawerSig: '', renderComp: null };
+		};
+		attachMockShell(h.view);
+		const other = makePluginHarness(text, 0, 0);
+		other.view.file = { path: 'other.md', basename: 'other', extension: 'md' };
+		attachMockShell(other.view);
+
+		S.nrRefreshViewShell(h.plugin, other.view);
+		assertEq(S.nrIsExportPopoverOpenFor(h.view), true, '其他未审阅标签页刷新不应关闭当前浮层');
+
+		// 点击展开箭头自身（anchorEl）的 pointerdown 不应提前触发外部关闭
+		doc.listeners.pointerdown[0]({ target: anchor });
+		assertEq(S.nrIsExportPopoverOpenFor(h.view), true, '点击触发按钮本身不应被当作外部点击');
+
+		// 但当前视图本身关闭审阅模式时应自动关闭浮层
+		h.patch({ enabled: false });
+		S.nrRefreshViewShell(h.plugin, h.view);
+		assertEq(S.nrIsExportPopoverOpenFor(h.view), false, '当前视图退出审阅模式时应关闭浮层');
+
+		// 重新打开验证编辑图标跳转设置页并收起浮层
+		const pop2 = S.nrOpenExportOptionsPopover(h.plugin, h.view, anchor);
+		const body2 = pop2.el.children.find((c) => c.className === 'nr-export-body');
+		const promptRow2 = body2.children.find((c) => c.className === 'nr-export-prompt-row');
+		const editBtn = promptRow2.children.find((c) => c.className === 'nr-export-edit-btn');
 		assert(editBtn, '提示词行右侧应有编辑图标按钮');
 		editBtn.fire('click');
 		assertEq(openedSettings, true);

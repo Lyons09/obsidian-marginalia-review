@@ -1314,7 +1314,7 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 		if (typeof plugin.saveSettings === 'function') await plugin.saveSettings();
 	};
 
-	const addCheck = (labelText, checked, dotColor, onChange) => {
+	const addCheck = (labelText, checked, dotColor, onChange, parentEl) => {
 		const row = doc.createElement('label');
 		row.className = 'nr-export-check';
 		const input = doc.createElement('input');
@@ -1334,7 +1334,8 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 		const txt = doc.createElement('span');
 		txt.textContent = labelText;
 		row.appendChild(txt);
-		body.appendChild(row);
+		(parentEl || body).appendChild(row);
+		return row;
 	};
 
 	const cfg = nrEnsureExportOptions(plugin);
@@ -1382,10 +1383,33 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 	d2.className = 'nr-export-divider';
 	body.appendChild(d2);
 
+	const promptRow = doc.createElement('div');
+	promptRow.className = 'nr-export-prompt-row';
 	addCheck(nrT('drawer.exportIncludeAiPrompt'), cfg.includeAiPrompt !== false, null, async (on) => {
 		nrEnsureExportOptions(plugin).includeAiPrompt = on;
 		await saveOpts();
+	}, promptRow);
+
+	const editPromptBtn = doc.createElement('button');
+	editPromptBtn.className = 'nr-export-edit-btn';
+	editPromptBtn.type = 'button';
+	const editPromptLabel = nrT('drawer.exportEditPrompt');
+	editPromptBtn.title = editPromptLabel;
+	editPromptBtn.setAttribute('aria-label', editPromptLabel);
+	nrMountIcon(editPromptBtn, 'pencil', '');
+	editPromptBtn.addEventListener('click', (ev) => {
+		ev.preventDefault();
+		ev.stopPropagation();
+		close();
+		const setting = plugin && plugin.app && plugin.app.setting;
+		if (setting && typeof setting.open === 'function') {
+			setting.open();
+			const tabId = (plugin.manifest && plugin.manifest.id) || NR_ID;
+			if (typeof setting.openTabById === 'function') setting.openTabById(tabId);
+		}
 	});
+	promptRow.appendChild(editPromptBtn);
+	body.appendChild(promptRow);
 	const hint = doc.createElement('div');
 	hint.className = 'nr-export-hint';
 	hint.textContent = nrT('drawer.exportPromptHint');

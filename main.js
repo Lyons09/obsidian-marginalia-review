@@ -489,15 +489,16 @@ const NR_I18N = {
 		'drawer.commentOnly': 'Comment only',
 		'drawer.orphan': 'Text changed',
 		'drawer.orphanTip': 'The original text was edited or deleted and cannot be located automatically.',
-		'drawer.copyExport': 'Copy export',
+		'drawer.copyExport': 'Copy to clipboard',
 		'drawer.copyExportTip': 'Copy selected review contents to clipboard',
-		'drawer.exportOptions': 'Export options',
+		'drawer.exportOptions': 'What to copy',
 		'drawer.exportMemo': 'Note memo',
-		'drawer.exportComments': 'Block notes & inline comments',
-		'drawer.exportStatusesHeading': 'Include blocks by status',
-		'drawer.exportIncludeAiPrompt': 'Include AI prompt',
-		'drawer.exportPromptHint': 'Customizable in Settings',
-		'drawer.exportCopyNow': 'Copy',
+		'drawer.exportComments': 'All open block & inline notes',
+		'drawer.exportStatusesHeading': 'Also include bare status blocks',
+		'drawer.exportIncludeAiPrompt': 'Prepend prompt header',
+		'drawer.exportPromptHint': 'Defaults to AI prompt · edit in Settings',
+		'drawer.exportEditPrompt': 'Edit prompt in Settings',
+		'drawer.exportCopyNow': 'Copy now',
 
 		// Clear dialog
 		'dialog.clearTitle': 'Clear review marks',
@@ -510,19 +511,19 @@ const NR_I18N = {
 		'dialog.clearDoneOnly': 'Clear "{done}" marks only (keep pending & comments)',
 
 		// Pending Markdown export
-		'export.title': '## {name} · Review export',
+		'export.title': '## {name} · Review summary',
 		'export.fileLine': '> File: `{path}`',
 		'export.aiIntro': 'Please revise the note below based on my review feedback. Preserve the original language and style, edit only the flagged blocks or passages, and leave all other sections untouched.',
 		'export.aiTargetFile': '- **Target file**: `{path}`',
 		'export.aiReviewData': '- **Review data**: `{path}` (optional JSON reference)',
-		'export.aiCopied': 'Review export with AI prompt copied to clipboard',
+		'export.aiCopied': 'Review content with prompt copied to clipboard',
 		'export.jsonPathCopied': 'Review JSON path copied: {path}',
-		'export.emptyNotice': 'Nothing matches your selected export options',
+		'export.emptyNotice': 'Nothing matches your selected copy options',
 		'export.memoHeading': '### Note memo',
 		'export.empty': '_No pending items._',
 		'export.unmarkedTag': '[Unmarked]',
 		'export.inlineLabel': 'Inline comment',
-		'export.copied': 'Review export copied to clipboard',
+		'export.copied': 'Review content copied to clipboard',
 		'export.copyFailed': 'Copy failed. Check clipboard permissions.',
 
 		// Notices
@@ -621,15 +622,17 @@ const NR_I18N = {
 		'settings.preserveScrollDesc': 'Keep the viewport anchored to the same block when an external tool updates the file.',
 		'settings.hoverDelayName': 'Hover menu delay',
 		'settings.hoverDelayDesc': 'Milliseconds to wait before opening the status menu on dot hover.',
-		'settings.headingData': 'Data',
+		'settings.headingData': 'Storage',
 		'settings.dataCounting': 'Counting…',
 		'settings.dataCount': '{count} notes have saved review data',
 		'settings.dataDesc': 'Stored per note without touching Markdown files. Clearing all marks removes the record automatically.',
-		'settings.aiDesc': 'For local AI agents (Claude Code, Cursor, Antigravity), `index.json` in this folder maps note paths to their review JSON files so agents can locate your feedback directly.',
-		'settings.aiPromptName': 'AI prompt template',
-		'settings.aiPromptDesc': 'Prepended when "Include AI prompt" is checked in the drawer export menu. Leave blank or reset to use the built-in default.',
+		'settings.headingAi': 'AI workflow',
+		'settings.aiPromptName': 'Prompt template for clipboard copy',
+		'settings.aiPromptDesc': 'Prepended when "Prepend prompt header" is checked in the drawer copy menu. Defaults to an AI revision instruction you can paste into any AI chat, or customize it into your own template. Leave blank or reset to restore the default.',
 		'settings.aiPromptReset': 'Reset default',
 		'settings.aiPromptResetNotice': 'AI prompt reset to default',
+		'settings.aiAgentName': 'Local AI agent instructions',
+		'settings.aiDesc': 'Automatically maintains reviews/index.json mapping note paths to review files. Paste these instructions into CLAUDE.md or AGENTS.md so local AI agents can read your feedback directly without manual copying.',
 		'settings.copyAiSnippet': 'Copy AI agent instructions',
 		'settings.aiSnippetCopied': 'AI agent snippet copied (paste into CLAUDE.md / AGENTS.md)',
 		'settings.aiSnippetBody': '## Review Feedback (Marginalia Review)\nWhen asked to revise a note based on my review comments:\n1. Look up the note path in `{indexPath}` to find its review JSON filename inside `{reviewDir}/`.\n2. Read `noteMemo`, unresolved `blockMarks` (with non-empty `note` or non-done `statusId`), and unresolved `inlineMarks` (with non-empty `comment`).\n3. Edit only the flagged sections or passages, keeping the rest of the note untouched.',
@@ -658,7 +661,7 @@ const NR_I18N = {
 		'cmd.reloadData': 'Reload review marks for current note',
 		'cmd.restoreBackup': 'Restore review marks from backup',
 		'cmd.openNoteMemo': 'Open note memo',
-		'cmd.copyExport': 'Copy review export',
+		'cmd.copyExport': 'Copy review content to clipboard',
 		'cmd.copyReviewJsonPath': 'Copy review JSON file path',
 	},
 
@@ -778,14 +781,15 @@ const NR_I18N = {
 		'drawer.commentOnly': '纯批注',
 		'drawer.orphan': '原文已改',
 		'drawer.orphanTip': '对应正文已被修改或删除，无法自动定位',
-		'drawer.copyExport': '复制导出',
-		'drawer.copyExportTip': '按当前勾选项复制审阅内容',
-		'drawer.exportOptions': '选择导出内容',
+		'drawer.copyExport': '复制到剪贴板',
+		'drawer.copyExportTip': '按当前勾选项复制到剪贴板',
+		'drawer.exportOptions': '选择复制内容',
 		'drawer.exportMemo': '整篇备忘',
-		'drawer.exportComments': '段落备注与划词批注',
-		'drawer.exportStatusesHeading': '按状态包含段落',
-		'drawer.exportIncludeAiPrompt': '附带 AI 提示词',
-		'drawer.exportPromptHint': '可在插件设置中自定义提示词',
+		'drawer.exportComments': '全部未解决的段落备注与行内批注',
+		'drawer.exportStatusesHeading': '额外包含无备注的状态段落',
+		'drawer.exportIncludeAiPrompt': '附带前置提示词',
+		'drawer.exportPromptHint': '默认给 AI，可在设置中自定义',
+		'drawer.exportEditPrompt': '在设置中编辑提示词',
 		'drawer.exportCopyNow': '立即复制',
 
 		// 清除确认弹窗
@@ -799,20 +803,20 @@ const NR_I18N = {
 		'dialog.clearDoneOnly': '仅清除「{done}」标记（保留待处理与批注）',
 
 		// 导出清单
-		'export.title': '## {name} · 审阅导出',
+		'export.title': '## {name} · 审阅汇总',
 		'export.fileLine': '> 文件：`{path}`',
 		'export.aiIntro': '请根据以下审阅意见修订该笔记正文，保持原有语言与写作风格，仅修改标注有问题或带批注的部分，其余未提及段落保持原样。',
 		'export.aiTargetFile': '- **目标文件**：`{path}`',
 		'export.aiReviewData': '- **审阅数据**：`{path}`（可选 JSON 参考）',
-		'export.aiCopied': '已复制带 AI 提示词的审阅内容',
+		'export.aiCopied': '已复制带前置提示词的审阅内容',
 		'export.jsonPathCopied': '已复制审阅数据路径：{path}',
 		'export.noReviewFile': '当前笔记还没有保存的审阅数据',
-		'export.emptyNotice': '当前勾选项下没有可导出的内容',
+		'export.emptyNotice': '当前勾选项下没有可复制的内容',
 		'export.memoHeading': '### 整篇备忘',
 		'export.empty': '_没有待处理项。_',
 		'export.unmarkedTag': '[未标记]',
 		'export.inlineLabel': '划词批注',
-		'export.copied': '审阅导出内容已复制到剪贴板',
+		'export.copied': '审阅内容已复制到剪贴板',
 		'export.copyFailed': '复制失败，请检查剪贴板权限',
 
 		// 提示信息
@@ -915,11 +919,13 @@ const NR_I18N = {
 		'settings.dataCounting': '统计中…',
 		'settings.dataCount': '当前存有 {count} 篇笔记的审阅数据',
 		'settings.dataDesc': '每篇笔记独立保存，不修改正文；清空全部标记后会自动移除对应记录。',
-		'settings.aiDesc': '供本地 AI 代理（Claude Code、Cursor、Antigravity 等）使用：该目录下的 `index.json` 自动维护「笔记路径 → 审阅 JSON」映射，方便代理按路径直接定位批注。',
-		'settings.aiPromptName': 'AI 提示词模板',
-		'settings.aiPromptDesc': '在抽屉导出菜单勾选「附带 AI 提示词」时加在最前面。留空或点击恢复默认即可使用内置提示词。',
+		'settings.headingAi': 'AI 协作',
+		'settings.aiPromptName': '手动复制时的前置提示词',
+		'settings.aiPromptDesc': '在抽屉「复制到剪贴板」勾选「附带前置提示词」时加在最前面。默认是一段审阅修订指令，适合手动粘贴给任意 AI 对话窗口，也可按需改成自己的通用模板；留空或恢复默认即可还原。',
 		'settings.aiPromptReset': '恢复默认',
 		'settings.aiPromptResetNotice': '已恢复默认 AI 提示词',
+		'settings.aiAgentName': '本地 AI 代理直读指引',
+		'settings.aiDesc': '插件会自动在 reviews/ 目录下维护 index.json 映射（笔记路径 → 审阅文件）。将指引粘贴到项目的 CLAUDE.md / AGENTS.md 后，本地 AI 代理可直接读取批注，无需手动复制。',
 		'settings.copyAiSnippet': '复制 AI 代理指引',
 		'settings.aiSnippetCopied': '已复制 AI 代理指引（可粘贴到 CLAUDE.md / AGENTS.md）',
 		'settings.aiSnippetBody': '## 审阅意见（Marginalia Review）\n当用户要求根据审阅批注修改某篇笔记时：\n1. 先在 `{indexPath}` 中查找该笔记路径对应的审阅 JSON 文件名（位于 `{reviewDir}/` 下）。\n2. 读取其中的 `noteMemo`、未解决的 `blockMarks`（有非空 `note` 或非完成态 `statusId`）以及未解决的 `inlineMarks`（有非空 `comment`）。\n3. 仅修改被标注的段落或划词位置，其余未提及内容保持原样。',
@@ -948,7 +954,7 @@ const NR_I18N = {
 		'cmd.reloadData': '重新载入当前笔记的审阅标记',
 		'cmd.restoreBackup': '从备份恢复当前笔记的审阅标记',
 		'cmd.openNoteMemo': '打开整篇备忘',
-		'cmd.copyExport': '复制审阅导出文本',
+		'cmd.copyExport': '复制审阅内容到剪贴板',
 		'cmd.copyReviewJsonPath': '复制当前笔记审阅数据路径',
 	},
 };
@@ -7018,7 +7024,7 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 		if (typeof plugin.saveSettings === 'function') await plugin.saveSettings();
 	};
 
-	const addCheck = (labelText, checked, dotColor, onChange) => {
+	const addCheck = (labelText, checked, dotColor, onChange, parentEl) => {
 		const row = doc.createElement('label');
 		row.className = 'nr-export-check';
 		const input = doc.createElement('input');
@@ -7038,7 +7044,8 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 		const txt = doc.createElement('span');
 		txt.textContent = labelText;
 		row.appendChild(txt);
-		body.appendChild(row);
+		(parentEl || body).appendChild(row);
+		return row;
 	};
 
 	const cfg = nrEnsureExportOptions(plugin);
@@ -7086,10 +7093,33 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 	d2.className = 'nr-export-divider';
 	body.appendChild(d2);
 
+	const promptRow = doc.createElement('div');
+	promptRow.className = 'nr-export-prompt-row';
 	addCheck(nrT('drawer.exportIncludeAiPrompt'), cfg.includeAiPrompt !== false, null, async (on) => {
 		nrEnsureExportOptions(plugin).includeAiPrompt = on;
 		await saveOpts();
+	}, promptRow);
+
+	const editPromptBtn = doc.createElement('button');
+	editPromptBtn.className = 'nr-export-edit-btn';
+	editPromptBtn.type = 'button';
+	const editPromptLabel = nrT('drawer.exportEditPrompt');
+	editPromptBtn.title = editPromptLabel;
+	editPromptBtn.setAttribute('aria-label', editPromptLabel);
+	nrMountIcon(editPromptBtn, 'pencil', '');
+	editPromptBtn.addEventListener('click', (ev) => {
+		ev.preventDefault();
+		ev.stopPropagation();
+		close();
+		const setting = plugin && plugin.app && plugin.app.setting;
+		if (setting && typeof setting.open === 'function') {
+			setting.open();
+			const tabId = (plugin.manifest && plugin.manifest.id) || NR_ID;
+			if (typeof setting.openTabById === 'function') setting.openTabById(tabId);
+		}
 	});
+	promptRow.appendChild(editPromptBtn);
+	body.appendChild(promptRow);
 	const hint = doc.createElement('div');
 	hint.className = 'nr-export-hint';
 	hint.textContent = nrT('drawer.exportPromptHint');
@@ -7537,29 +7567,9 @@ class NrSettingsTab extends PluginSettingTab {
 			cls: 'nr-settings-desc',
 			text: nrT('settings.dataDesc'),
 		});
-		dataBox.createEl('p', {
-			cls: 'nr-settings-desc',
-			text: nrT('settings.aiDesc'),
-		});
-		const dataActions = dataBox.createDiv({ cls: 'nr-settings-data-actions' });
-		const doc = containerEl.ownerDocument || document;
-		const copyAiBtn = nrMakeIconLabelBtn(doc, 'sparkles', nrT('settings.copyAiSnippet'), 'nr-btn nr-btn--ghost');
-		copyAiBtn.addEventListener('click', () => {
-			const snippet = nrT('settings.aiSnippetBody', {
-				indexPath: this.plugin.store.indexPath(),
-				reviewDir: this.plugin.store.reviewDir,
-			});
-			const env = nrGetDomEnv(containerEl);
-			nrCopyToClipboard(
-				snippet,
-				env.doc,
-				env.win,
-				() => new Notice(nrT('settings.aiSnippetCopied'), 3500),
-				() => new Notice(nrT('export.copyFailed'))
-			);
-		});
-		dataActions.appendChild(copyAiBtn);
 
+		new Setting(containerEl).setName(nrT('settings.headingAi')).setHeading();
+		const doc = containerEl.ownerDocument || document;
 		const promptSetting = new Setting(containerEl)
 			.setName(nrT('settings.aiPromptName'))
 			.setDesc(nrT('settings.aiPromptDesc'));
@@ -7585,6 +7595,26 @@ class NrSettingsTab extends PluginSettingTab {
 			new Notice(nrT('settings.aiPromptResetNotice'), 2000);
 		});
 		promptSetting.controlEl.appendChild(resetPromptBtn);
+
+		const agentSetting = new Setting(containerEl)
+			.setName(nrT('settings.aiAgentName'))
+			.setDesc(nrT('settings.aiDesc'));
+		const copyAiBtn = nrMakeIconLabelBtn(doc, 'sparkles', nrT('settings.copyAiSnippet'), 'nr-btn nr-btn--ghost');
+		copyAiBtn.addEventListener('click', () => {
+			const snippet = nrT('settings.aiSnippetBody', {
+				indexPath: this.plugin.store.indexPath(),
+				reviewDir: this.plugin.store.reviewDir,
+			});
+			const env = nrGetDomEnv(containerEl);
+			nrCopyToClipboard(
+				snippet,
+				env.doc,
+				env.win,
+				() => new Notice(nrT('settings.aiSnippetCopied'), 3500),
+				() => new Notice(nrT('export.copyFailed'))
+			);
+		});
+		agentSetting.controlEl.appendChild(copyAiBtn);
 
 		new Setting(containerEl).setName(nrT('settings.headingHotkeys')).setHeading();
 		const help = containerEl.createDiv({ cls: 'nr-settings-keys' });

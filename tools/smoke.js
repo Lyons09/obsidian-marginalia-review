@@ -2482,7 +2482,7 @@ async function runPluginTests() {
 		S.nrRefreshDrawer(h.plugin, h.view);
 		const md = S.nrBuildPendingMarkdown(h.plugin, h.view, v);
 
-		assert(md.includes('Review export'), `导出标题未英文化：${md}`);
+		assert(md.includes('Review summary'), `导出标题未英文化：${md}`);
 		assert(!/[\u4e00-\u9fff]/.test(md), `导出清单不应含中文：${md}`);
 
 		const tabs = h.view.__nrShell.drawerInner.children.find((c) => c.className === 'nr-drawer-tabs');
@@ -3373,6 +3373,13 @@ async function runPluginTests() {
 		doc.defaultView = { innerWidth: 1024, innerHeight: 768 };
 
 		const h = makePluginHarness(text, 0, 0);
+		let openedSettings = false;
+		let openedTabId = null;
+		h.plugin.manifest = { id: 'marginalia-review' };
+		h.plugin.app.setting = {
+			open() { openedSettings = true; },
+			openTabById(id) { openedTabId = id; },
+		};
 		h.plugin.settings.statuses = [
 			{ id: 'confirmed', label: 'Confirmed', color: '#10b981', icon: 'check', countsAsDone: true },
 			{ id: 'pending', label: 'Pending', color: '#f59e0b', icon: 'clock', countsAsDone: false },
@@ -3388,14 +3395,17 @@ async function runPluginTests() {
 		const pop = S.nrOpenExportOptionsPopover(h.plugin, h.view, anchor);
 		const body = pop.el.children.find((c) => c.className === 'nr-export-body');
 		const rows = body.children.filter((c) => c.className === 'nr-export-check');
-		// 1 memo + 1 comments + 4 statuses + 1 AI prompt = 7 checkboxes
-		assertEq(rows.length, 7, '应动态渲染 4 个自定义状态共 7 个勾选项');
+		const promptRow = body.children.find((c) => c.className === 'nr-export-prompt-row');
+		assert(promptRow, '应包含前置提示词行');
+		// 1 memo + 1 comments + 4 statuses = 6 direct checkboxes + 1 in promptRow
+		assertEq(rows.length, 6, '应动态渲染 4 个自定义状态共 6 个直接勾选项');
 
-		// 勾选第 4 个自定义状态 Idea 与取消 AI 提示词
+		// 勾选第 4 个自定义状态 Idea 与取消前置提示词
 		const ideaInput = rows[5].children[0];
 		ideaInput.checked = true;
 		ideaInput.fire('change');
-		const aiInput = rows[6].children[0];
+		const promptLabel = promptRow.children.find((c) => c.className === 'nr-export-check');
+		const aiInput = promptLabel.children[0];
 		aiInput.checked = false;
 		aiInput.fire('change');
 		await tick();
@@ -3403,7 +3413,13 @@ async function runPluginTests() {
 		assertEq(h.plugin.settings.exportOptions.includeStatusIds, ['custom4']);
 		assertEq(h.plugin.settings.exportOptions.includeAiPrompt, false);
 		assertEq(saves, 2);
-		S.nrCloseExportPopover();
+
+		// 点击编辑图标直接跳转设置页并收起浮层
+		const editBtn = promptRow.children.find((c) => c.className === 'nr-export-edit-btn');
+		assert(editBtn, '提示词行右侧应有编辑图标按钮');
+		editBtn.fire('click');
+		assertEq(openedSettings, true);
+		assertEq(openedTabId, 'marginalia-review');
 	});
 
 	await checkAsync('loadSettings 迁移旧 aiExport 到 exportOptions 并保留 aiPromptTemplate', async () => {

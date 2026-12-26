@@ -80,6 +80,7 @@ body.theme-dark {
 .nr-sel-toolbar button.nr-sel-btn,
 .nr-sel-toolbar button.nr-sel-color,
 .nr-popover button.nr-popover-x,
+.nr-popover button.nr-export-edit-btn,
 .nr-popover button.nr-btn,
 .nr-dialog button.nr-btn,
 .nr-drawer button.nr-btn,
@@ -1862,7 +1863,7 @@ body.nr-resizing-drawer * {
 }
 
 .nr-export-popover {
-	width: 244px;
+	width: 272px;
 	padding: 10px 11px;
 }
 
@@ -1906,6 +1907,43 @@ body.nr-resizing-drawer * {
 	margin: 0;
 	flex-shrink: 0;
 	cursor: pointer;
+}
+
+.nr-export-prompt-row {
+	display: flex;
+	align-items: center;
+	gap: 4px;
+}
+
+.nr-export-prompt-row .nr-export-check {
+	flex: 1 1 auto;
+	min-width: 0;
+}
+
+.nr-popover button.nr-export-edit-btn {
+	display: inline-flex;
+	align-items: center;
+	justify-content: center;
+	width: 24px;
+	height: 24px;
+	padding: 0;
+	border: none;
+	border-radius: var(--nr-radius-sm);
+	background-color: transparent;
+	color: var(--text-faint);
+	cursor: pointer;
+	box-shadow: none;
+	flex-shrink: 0;
+}
+
+.nr-popover button.nr-export-edit-btn svg {
+	width: 13px;
+	height: 13px;
+}
+
+.nr-popover button.nr-export-edit-btn:hover {
+	background-color: var(--nr-hover);
+	color: var(--text-normal);
 }
 
 .nr-export-hint {
@@ -2635,6 +2673,7 @@ body.is-mobile .nr-card-actions {
 	.nr-drawer button.nr-card-btn,
 	.nr-drawer button.nr-drawer-close,
 	.nr-drawer button.nr-export-caret,
+	.nr-popover button.nr-export-edit-btn,
 	.nr-popover button.nr-popover-x {
 		min-width: 36px;
 		min-height: 36px;

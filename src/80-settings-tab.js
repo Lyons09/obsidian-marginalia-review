@@ -226,29 +226,9 @@ class NrSettingsTab extends PluginSettingTab {
 			cls: 'nr-settings-desc',
 			text: nrT('settings.dataDesc'),
 		});
-		dataBox.createEl('p', {
-			cls: 'nr-settings-desc',
-			text: nrT('settings.aiDesc'),
-		});
-		const dataActions = dataBox.createDiv({ cls: 'nr-settings-data-actions' });
-		const doc = containerEl.ownerDocument || document;
-		const copyAiBtn = nrMakeIconLabelBtn(doc, 'sparkles', nrT('settings.copyAiSnippet'), 'nr-btn nr-btn--ghost');
-		copyAiBtn.addEventListener('click', () => {
-			const snippet = nrT('settings.aiSnippetBody', {
-				indexPath: this.plugin.store.indexPath(),
-				reviewDir: this.plugin.store.reviewDir,
-			});
-			const env = nrGetDomEnv(containerEl);
-			nrCopyToClipboard(
-				snippet,
-				env.doc,
-				env.win,
-				() => new Notice(nrT('settings.aiSnippetCopied'), 3500),
-				() => new Notice(nrT('export.copyFailed'))
-			);
-		});
-		dataActions.appendChild(copyAiBtn);
 
+		new Setting(containerEl).setName(nrT('settings.headingAi')).setHeading();
+		const doc = containerEl.ownerDocument || document;
 		const promptSetting = new Setting(containerEl)
 			.setName(nrT('settings.aiPromptName'))
 			.setDesc(nrT('settings.aiPromptDesc'));
@@ -274,6 +254,26 @@ class NrSettingsTab extends PluginSettingTab {
 			new Notice(nrT('settings.aiPromptResetNotice'), 2000);
 		});
 		promptSetting.controlEl.appendChild(resetPromptBtn);
+
+		const agentSetting = new Setting(containerEl)
+			.setName(nrT('settings.aiAgentName'))
+			.setDesc(nrT('settings.aiDesc'));
+		const copyAiBtn = nrMakeIconLabelBtn(doc, 'sparkles', nrT('settings.copyAiSnippet'), 'nr-btn nr-btn--ghost');
+		copyAiBtn.addEventListener('click', () => {
+			const snippet = nrT('settings.aiSnippetBody', {
+				indexPath: this.plugin.store.indexPath(),
+				reviewDir: this.plugin.store.reviewDir,
+			});
+			const env = nrGetDomEnv(containerEl);
+			nrCopyToClipboard(
+				snippet,
+				env.doc,
+				env.win,
+				() => new Notice(nrT('settings.aiSnippetCopied'), 3500),
+				() => new Notice(nrT('export.copyFailed'))
+			);
+		});
+		agentSetting.controlEl.appendChild(copyAiBtn);
 
 		new Setting(containerEl).setName(nrT('settings.headingHotkeys')).setHeading();
 		const help = containerEl.createDiv({ cls: 'nr-settings-keys' });

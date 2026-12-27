@@ -83,6 +83,7 @@ function nrOpenCommentPopover(opts) {
 	const area = doc.createElement('textarea');
 	area.className = 'nr-popover-input';
 	area.placeholder = opts.placeholder || nrT('popover.placeholder');
+	area.setAttribute('aria-label', opts.title || nrT('common.note'));
 	area.value = opts.initialText || '';
 	area.spellcheck = false;
 	el.appendChild(area);
@@ -374,6 +375,16 @@ function nrOpenMemoPopover(opts) {
 	nrMountIcon(copyBtn, 'clipboard-copy', '');
 	headActions.appendChild(copyBtn);
 
+	const resetPosBtn = doc.createElement('button');
+	resetPosBtn.className = 'nr-popover-x nr-memo-reset-pos-btn';
+	resetPosBtn.type = 'button';
+	const resetPosLabel = nrT('memo.resetPosition');
+	resetPosBtn.title = resetPosLabel;
+	resetPosBtn.setAttribute('aria-label', resetPosLabel);
+	nrMountIcon(resetPosBtn, 'locate-fixed', '');
+	resetPosBtn.style.display = opts.position === 'custom' ? '' : 'none';
+	headActions.appendChild(resetPosBtn);
+
 	const headDivider = doc.createElement('span');
 	headDivider.className = 'nr-popover-head-divider';
 	headDivider.setAttribute('aria-hidden', 'true');
@@ -406,6 +417,7 @@ function nrOpenMemoPopover(opts) {
 	const area = doc.createElement('textarea');
 	area.className = 'nr-popover-input nr-memo-input';
 	area.placeholder = nrT('memo.placeholder');
+	area.setAttribute('aria-label', nrT('memo.title'));
 	area.value = typeof opts.initialText === 'string' ? opts.initialText : '';
 	area.spellcheck = false;
 	body.appendChild(area);
@@ -611,17 +623,10 @@ function nrOpenMemoPopover(opts) {
 		area.value = '';
 		flushSave();
 		setMode('edit', true);
-		const notice = new Notice(nrT('memo.clearedNotice'), 8000);
-		const noticeEl = notice && (notice.messageEl || notice.noticeEl);
-		if (noticeEl && typeof noticeEl.createSpan === 'function' && typeof noticeEl.createEl === 'function') {
-			noticeEl.textContent = '';
-			const span = noticeEl.createSpan({ text: nrT('memo.clearedNotice') });
-			span.addClass('nr-notice-text');
-			const undoBtn = noticeEl.createEl('button', { text: nrT('notice.undoBtn'), cls: 'nr-notice-undo' });
-			undoBtn.type = 'button';
-			undoBtn.addEventListener('click', (e2) => {
-				e2.preventDefault();
-				if (notice.hide) notice.hide();
+		nrShowActionNotice(
+			nrT('memo.clearedNotice'),
+			nrT('notice.undoBtn'),
+			() => {
 				if (!disposed) {
 					area.value = prevText;
 					syncActionStates();
@@ -630,8 +635,9 @@ function nrOpenMemoPopover(opts) {
 					opts.onChange(prevText);
 				}
 				new Notice(nrT('memo.restoredNotice'), 2500);
-			});
-		}
+			},
+			8000
+		);
 	});
 
 	closeBtn.addEventListener('click', (ev) => {
@@ -669,20 +675,7 @@ function nrOpenMemoPopover(opts) {
 		return { left: 0, top: 0, right: vw, bottom: vh, width: vw, height: vh };
 	};
 
-	const getBottomSafeInset = (containerRect) => {
-		if (!doc || typeof doc.querySelector !== 'function') return 0;
-		const statusBar = doc.querySelector('.status-bar');
-		if (!statusBar || typeof statusBar.getBoundingClientRect !== 'function') return 0;
-		const sRect = statusBar.getBoundingClientRect();
-		const overlaps =
-			sRect.width > 0 &&
-			sRect.height > 0 &&
-			sRect.left < containerRect.right - 2 &&
-			sRect.right > containerRect.left + 2 &&
-			sRect.top < containerRect.bottom &&
-			sRect.bottom > containerRect.top;
-		return overlaps ? nrClamp(Math.ceil(containerRect.bottom - sRect.top) + 6, 0, 72) : 0;
-	};
+	const getBottomSafeInset = (containerRect) => nrMeasureStatusBarOverlap(doc, containerRect, 72);
 
 	const isHeaderActionTarget = (target) =>
 		!!(target && typeof target.closest === 'function' && target.closest('button, .nr-popover-head-actions'));
@@ -756,6 +749,7 @@ function nrOpenMemoPopover(opts) {
 			const spanY = bounds.maxTop - bounds.minTop;
 			const rx = spanX > 0 ? nrClamp((lastLeft - bounds.minLeft) / spanX, 0, 1) : 1;
 			const ry = spanY > 0 ? nrClamp((lastTop - bounds.minTop) / spanY, 0, 1) : 0;
+			resetPosBtn.style.display = '';
 			opts.onMove({ rx, ry });
 		};
 
@@ -765,17 +759,28 @@ function nrOpenMemoPopover(opts) {
 		doc.addEventListener('pointercancel', onUp);
 	});
 
-	head.addEventListener('dblclick', (ev) => {
-		if (isHeaderActionTarget(ev.target)) return;
-		ev.preventDefault();
-		ev.stopPropagation();
+	const resetPosition = () => {
 		const r = el.getBoundingClientRect();
 		const curW = r.width || parseInt(el.style.width, 10) || initW;
 		const curH = r.height || parseInt(el.style.height, 10) || initH;
 		const pos = nrComputeMemoCoords(getContainerRect(), win, curW, curH, 'top-right', null, 0);
 		el.style.left = `${pos.left}px`;
 		el.style.top = `${pos.top}px`;
+		resetPosBtn.style.display = 'none';
 		if (opts.onResetPosition) opts.onResetPosition();
+	};
+
+	resetPosBtn.addEventListener('click', (ev) => {
+		ev.preventDefault();
+		ev.stopPropagation();
+		resetPosition();
+	});
+
+	head.addEventListener('dblclick', (ev) => {
+		if (isHeaderActionTarget(ev.target)) return;
+		ev.preventDefault();
+		ev.stopPropagation();
+		resetPosition();
 	});
 
 	// 拖拽调整大小（左侧 / 右侧 / 底部 / 左下角 / 右下角）

@@ -16,12 +16,14 @@ class NrSettingsTab extends PluginSettingTab {
 		const { containerEl } = this;
 		containerEl.empty();
 		containerEl.addClass('nr-settings');
+		const doc = containerEl.ownerDocument || document;
 
 		containerEl.createEl('p', {
 			cls: 'nr-settings-desc',
 			text: nrT('settings.intro'),
 		});
 
+		// 1. 常规与状态类别
 		new Setting(containerEl).setName(nrT('settings.headingGeneral')).setHeading();
 
 		new Setting(containerEl)
@@ -47,99 +49,34 @@ class NrSettingsTab extends PluginSettingTab {
 
 		this.renderStatuses(containerEl);
 
-		new Setting(containerEl).setName(nrT('settings.headingAppearance')).setHeading();
+		// 2. 顶栏与面板
+		new Setting(containerEl).setName(nrT('settings.headingToolbar')).setHeading();
 
 		new Setting(containerEl)
-			.setName(nrT('settings.gutterAlignName'))
-			.setDesc(nrT('settings.gutterAlignDesc'))
-			.addDropdown((dropdown) =>
-				dropdown
-					.addOption('top', nrT('settings.gutterAlignTop'))
-					.addOption('center', nrT('settings.gutterAlignCenter'))
-					.setValue(this.plugin.settings.gutterAlign === 'center' ? 'center' : 'top')
-					.onChange(async (value) => {
-						this.plugin.settings.gutterAlign = value === 'center' ? 'center' : 'top';
-						await this.plugin.saveSettings();
-						this.plugin.refreshAllViews();
-					})
-			);
+			.setName(nrT('settings.topbarToolsName'))
+			.setDesc(nrT('settings.topbarToolsDesc'));
 
-		let gapSetting = null;
-
-		new Setting(containerEl)
-			.setName(nrT('settings.gutterPosName'))
-			.setDesc(nrT('settings.gutterPosDesc'))
-			.addDropdown((dropdown) =>
-				dropdown
-					.addOption('left-of-numbers', nrT('settings.gutterPosLeft'))
-					.addOption('right-of-numbers', nrT('settings.gutterPosRight'))
-					.addOption('hide-numbers', nrT('settings.gutterPosHide'))
-					.setValue(this.plugin.settings.gutterPosition || 'left-of-numbers')
-					.onChange(async (value) => {
-						this.plugin.settings.gutterPosition = value;
-						await this.plugin.saveSettings();
-						this.plugin.refreshAllViews();
-						if (gapSetting) gapSetting.setDesc(this.gutterGapDesc());
-					})
-			);
-
-		gapSetting = new Setting(containerEl)
-			.setName(nrT('settings.gutterGapName'))
-			.setDesc(this.gutterGapDesc())
-			.addSlider((slider) =>
-				slider
-					.setLimits(0, 24, 2)
-					.setValue(this.plugin.settings.gutterGap == null ? 4 : this.plugin.settings.gutterGap)
-					.setDynamicTooltip()
-					.onChange(async (value) => {
-						this.plugin.settings.gutterGap = value;
-						await this.plugin.saveSettings();
-						this.plugin.refreshAllViews();
-					})
-			);
-
-		new Setting(containerEl)
-			.setName(nrT('settings.drawerWidthName'))
-			.setDesc(nrT('settings.drawerWidthDesc'))
-			.addSlider((slider) =>
-				slider
-					.setLimits(180, 520, 10)
-					.setValue(this.plugin.settings.drawerWidth || 250)
-					.setDynamicTooltip()
-					.onChange(async (value) => {
-						this.plugin.settings.drawerWidth = value;
-						await this.plugin.saveSettings();
-						this.plugin.refreshAllViews();
-					})
-			);
-
-		new Setting(containerEl)
-			.setName(nrT('settings.memoWidthName'))
-			.setDesc(nrT('settings.memoWidthDesc'))
-			.addSlider((slider) =>
-				slider
-					.setLimits(280, 720, 20)
-					.setValue(this.plugin.settings.memoWidth || 420)
-					.setDynamicTooltip()
-					.onChange(async (value) => {
-						this.plugin.settings.memoWidth = value;
-						await this.plugin.saveSettings();
-					})
-			);
-
-		new Setting(containerEl)
-			.setName(nrT('settings.memoHeightName'))
-			.setDesc(nrT('settings.memoHeightDesc'))
-			.addSlider((slider) =>
-				slider
-					.setLimits(180, 640, 20)
-					.setValue(this.plugin.settings.memoHeight || 280)
-					.setDynamicTooltip()
-					.onChange(async (value) => {
-						this.plugin.settings.memoHeight = value;
-						await this.plugin.saveSettings();
-					})
-			);
+		if (!this.plugin.settings.topbarTools || typeof this.plugin.settings.topbarTools !== 'object') {
+			this.plugin.settings.topbarTools = nrGetTopbarTools(this.plugin);
+		}
+		const toolsGrid = containerEl.createDiv({ cls: 'nr-settings-tools-grid' });
+		for (const tool of NR_TOPBAR_TOOLS) {
+			const enabled = this.plugin.settings.topbarTools[tool.id] !== false;
+			const chip = toolsGrid.createEl('label', {
+				cls: `nr-settings-tool-chip${enabled ? ' is-checked' : ''}`,
+			});
+			const input = chip.createEl('input', { type: 'checkbox' });
+			input.checked = enabled;
+			const ico = chip.createSpan({ cls: 'nr-settings-tool-ico' });
+			nrMountIcon(ico, tool.icon, '');
+			chip.createSpan({ cls: 'nr-settings-tool-label', text: nrT(tool.i18nKey) });
+			input.addEventListener('change', async () => {
+				this.plugin.settings.topbarTools[tool.id] = input.checked;
+				chip.classList.toggle('is-checked', input.checked);
+				await this.plugin.saveSettings();
+				this.plugin.refreshAllViews();
+			});
+		}
 
 		new Setting(containerEl)
 			.setName(nrT('settings.memoPosName'))
@@ -159,11 +96,69 @@ class NrSettingsTab extends PluginSettingTab {
 				});
 			});
 
-		new Setting(containerEl).setName(nrT('settings.headingBehavior')).setHeading();
+		const sizesDetails = containerEl.createEl('details', { cls: 'nr-settings-sizes' });
+		sizesDetails.createEl('summary', {
+			cls: 'nr-settings-sizes-summary',
+			text: nrT('settings.panelSizesSummary'),
+		});
+		const sizesBody = sizesDetails.createDiv({ cls: 'nr-settings-sizes-body' });
+		sizesBody.createEl('p', {
+			cls: 'nr-settings-desc',
+			text: nrT('settings.panelSizesHint'),
+		});
+
+		new Setting(sizesBody)
+			.setName(nrT('settings.drawerWidthName'))
+			.setDesc(nrT('settings.drawerWidthDesc'))
+			.addSlider((slider) =>
+				slider
+					.setLimits(180, 520, 10)
+					.setValue(this.plugin.settings.drawerWidth || 250)
+					.setDynamicTooltip()
+					.onChange(async (value) => {
+						this.plugin.settings.drawerWidth = value;
+						await this.plugin.saveSettings();
+						this.plugin.refreshAllViews();
+					})
+			);
+
+		new Setting(sizesBody)
+			.setName(nrT('settings.memoWidthName'))
+			.setDesc(nrT('settings.memoWidthDesc'))
+			.addSlider((slider) =>
+				slider
+					.setLimits(280, 720, 20)
+					.setValue(this.plugin.settings.memoWidth || 420)
+					.setDynamicTooltip()
+					.onChange(async (value) => {
+						this.plugin.settings.memoWidth = value;
+						await this.plugin.saveSettings();
+					})
+			);
+
+		new Setting(sizesBody)
+			.setName(nrT('settings.memoHeightName'))
+			.setDesc(nrT('settings.memoHeightDesc'))
+			.addSlider((slider) =>
+				slider
+					.setLimits(180, 640, 20)
+					.setValue(this.plugin.settings.memoHeight || 280)
+					.setDynamicTooltip()
+					.onChange(async (value) => {
+						this.plugin.settings.memoHeight = value;
+						await this.plugin.saveSettings();
+					})
+			);
+
+		// 3. 页边与审阅体验
+		new Setting(containerEl).setName(nrT('settings.headingReview')).setHeading();
+
+		const targetIssue = nrStatusById(this.plugin.settings.statuses, this.plugin.issueStatusId());
+		const issueLabel = targetIssue && targetIssue.label ? targetIssue.label : nrT('status.issue');
 
 		new Setting(containerEl)
-			.setName(nrT('settings.autoIssueName'))
-			.setDesc(nrT('settings.autoIssueDesc'))
+			.setName(nrT('settings.autoIssueName', { label: issueLabel }))
+			.setDesc(nrT('settings.autoIssueDesc', { label: issueLabel }))
 			.addToggle((toggle) =>
 				toggle.setValue(this.plugin.settings.autoIssueOnNote !== false).onChange(async (value) => {
 					this.plugin.settings.autoIssueOnNote = value;
@@ -176,25 +171,83 @@ class NrSettingsTab extends PluginSettingTab {
 			.setDesc(nrT('settings.dimOpacityDesc'))
 			.addSlider((slider) =>
 				slider
-					.setLimits(0.1, 1, 0.05)
-					.setValue(this.plugin.settings.dimOpacity == null ? 0.6 : this.plugin.settings.dimOpacity)
+					.setLimits(10, 100, 5)
+					.setValue(
+						Math.round((this.plugin.settings.dimOpacity == null ? 0.6 : this.plugin.settings.dimOpacity) * 100)
+					)
 					.setDynamicTooltip()
 					.onChange(async (value) => {
-						this.plugin.settings.dimOpacity = value;
+						this.plugin.settings.dimOpacity = Math.round(value) / 100;
 						await this.plugin.saveSettings();
 						this.plugin.refreshAllViews();
 					})
 			);
 
 		new Setting(containerEl)
-			.setName(nrT('settings.preserveScrollName'))
-			.setDesc(nrT('settings.preserveScrollDesc'))
-			.addToggle((toggle) =>
-				toggle
-					.setValue(this.plugin.settings.preserveScrollOnExternalEdit !== false)
+			.setName(nrT('settings.gutterAlignName'))
+			.setDesc(nrT('settings.gutterAlignDesc'))
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOption('top', nrT('settings.gutterAlignTop'))
+					.addOption('center', nrT('settings.gutterAlignCenter'))
+					.setValue(this.plugin.settings.gutterAlign === 'center' ? 'center' : 'top')
 					.onChange(async (value) => {
-						this.plugin.settings.preserveScrollOnExternalEdit = value;
+						this.plugin.settings.gutterAlign = value === 'center' ? 'center' : 'top';
 						await this.plugin.saveSettings();
+						this.plugin.refreshAllViews();
+					})
+			);
+
+		let gapSetting = null;
+		const lineNumbersOn = this.plugin.nativeLineNumbersOn();
+
+		const posSetting = new Setting(containerEl)
+			.setName(nrT('settings.gutterPosName'))
+			.setDesc(lineNumbersOn ? nrT('settings.gutterPosDesc') : nrT('settings.gutterPosDescDisabled'))
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOption('left-of-numbers', nrT('settings.gutterPosLeft'))
+					.addOption('right-of-numbers', nrT('settings.gutterPosRight'))
+					.addOption('hide-numbers', nrT('settings.gutterPosHide'))
+					.setValue(this.plugin.settings.gutterPosition || 'left-of-numbers')
+					.onChange(async (value) => {
+						this.plugin.settings.gutterPosition = value;
+						await this.plugin.saveSettings();
+						this.plugin.refreshAllViews();
+						if (gapSetting) gapSetting.setDesc(this.gutterGapDesc());
+					})
+			);
+		if (!lineNumbersOn && posSetting.settingEl && posSetting.settingEl.classList) {
+			posSetting.settingEl.classList.add('nr-setting-muted');
+		}
+
+		gapSetting = new Setting(containerEl)
+			.setName(nrT('settings.gutterGapName'))
+			.setDesc(this.gutterGapDesc())
+			.addSlider((slider) =>
+				slider
+					.setLimits(0, 24, 2)
+					.setValue(this.plugin.settings.gutterGap == null ? 4 : this.plugin.settings.gutterGap)
+					.setDynamicTooltip()
+					.onChange(async (value) => {
+						this.plugin.settings.gutterGap = value;
+						await this.plugin.saveSettings();
+						this.plugin.refreshAllViews();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName(nrT('settings.barGapName'))
+			.setDesc(nrT('settings.barGapDesc'))
+			.addSlider((slider) =>
+				slider
+					.setLimits(0, 24, 2)
+					.setValue(this.plugin.settings.barGap == null ? 4 : this.plugin.settings.barGap)
+					.setDynamicTooltip()
+					.onChange(async (value) => {
+						this.plugin.settings.barGap = value;
+						await this.plugin.saveSettings();
+						this.plugin.refreshAllViews();
 					})
 			);
 
@@ -212,23 +265,20 @@ class NrSettingsTab extends PluginSettingTab {
 					})
 			);
 
-		new Setting(containerEl).setName(nrT('settings.headingData')).setHeading();
-		const dataBox = containerEl.createDiv({ cls: 'nr-settings-data' });
-		dataBox.createEl('code', { text: `${this.plugin.store.reviewDir}/` });
-		const countEl = dataBox.createEl('span', {
-			cls: 'nr-settings-data-count',
-			text: nrT('settings.dataCounting'),
-		});
-		this.plugin.countReviewFiles().then((n) => {
-			countEl.textContent = nrT('settings.dataCount', { count: n });
-		});
-		dataBox.createEl('p', {
-			cls: 'nr-settings-desc',
-			text: nrT('settings.dataDesc'),
-		});
+		new Setting(containerEl)
+			.setName(nrT('settings.preserveScrollName'))
+			.setDesc(nrT('settings.preserveScrollDesc'))
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.preserveScrollOnExternalEdit !== false)
+					.onChange(async (value) => {
+						this.plugin.settings.preserveScrollOnExternalEdit = value;
+						await this.plugin.saveSettings();
+					})
+			);
 
+		// 4. AI 协作与复制导出
 		new Setting(containerEl).setName(nrT('settings.headingAi')).setHeading();
-		const doc = containerEl.ownerDocument || document;
 		const promptSetting = new Setting(containerEl)
 			.setName(nrT('settings.aiPromptName'))
 			.setDesc(nrT('settings.aiPromptDesc'));
@@ -236,6 +286,7 @@ class NrSettingsTab extends PluginSettingTab {
 		const promptArea = promptWrap.createEl('textarea', { cls: 'nr-settings-textarea' });
 		promptArea.rows = 4;
 		promptArea.spellcheck = false;
+		promptArea.setAttribute('aria-label', nrT('settings.aiPromptName'));
 		const defaultPrompt = nrT('export.aiIntro');
 		promptArea.value =
 			typeof this.plugin.settings.aiPromptTemplate === 'string' && this.plugin.settings.aiPromptTemplate.trim()
@@ -275,16 +326,58 @@ class NrSettingsTab extends PluginSettingTab {
 		});
 		agentSetting.controlEl.appendChild(copyAiBtn);
 
-		new Setting(containerEl).setName(nrT('settings.headingHotkeys')).setHeading();
-		const help = containerEl.createDiv({ cls: 'nr-settings-keys' });
-		help.createEl('p', {
-			cls: 'nr-settings-desc',
-			text: nrT('settings.hotkeysDesc'),
-		});
-		const cmdList = help.createDiv({ cls: 'nr-settings-cmd-list' });
-		for (const key of ['settings.cmdHint1', 'settings.cmdHint2', 'settings.cmdHint3', 'settings.cmdHint4']) {
-			cmdList.createEl('div', { cls: 'nr-settings-cmd', text: nrT(key) });
+		if (this.plugin._focusAiPromptOnOpen) {
+			this.plugin._focusAiPromptOnOpen = false;
+			const win = nrGetDomEnv(containerEl).win;
+			const focusPrompt = () => {
+				try {
+					if (promptSetting.settingEl && typeof promptSetting.settingEl.scrollIntoView === 'function') {
+						promptSetting.settingEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+					}
+					if (typeof promptArea.focus === 'function') promptArea.focus();
+				} catch (e) {
+					/* 忽略 */
+				}
+			};
+			if (win && typeof win.requestAnimationFrame === 'function') win.requestAnimationFrame(focusPrompt);
+			else focusPrompt();
 		}
+
+		// 5. 存储与快捷键
+		new Setting(containerEl).setName(nrT('settings.headingStorage')).setHeading();
+		const dataBox = containerEl.createDiv({ cls: 'nr-settings-data' });
+		dataBox.createEl('code', { text: `${this.plugin.store.reviewDir}/` });
+		const countEl = dataBox.createEl('span', {
+			cls: 'nr-settings-data-count',
+			text: nrT('settings.dataCounting'),
+		});
+		this.plugin.countReviewFiles().then((n) => {
+			countEl.textContent = nrT('settings.dataCount', { count: n });
+		});
+		dataBox.createEl('p', {
+			cls: 'nr-settings-desc',
+			text: nrT('settings.dataDesc'),
+		});
+
+		const hotkeySetting = new Setting(containerEl)
+			.setName(nrT('settings.headingHotkeys'))
+			.setDesc(nrT('settings.hotkeysDesc'));
+		const openHotkeysBtn = nrMakeIconLabelBtn(doc, 'keyboard', nrT('settings.openHotkeysBtn'), 'nr-btn nr-btn--ghost');
+		openHotkeysBtn.addEventListener('click', () => {
+			const setting = this.app && this.app.setting;
+			if (setting && typeof setting.openTabById === 'function') {
+				setting.openTabById('hotkeys');
+			}
+		});
+		hotkeySetting.controlEl.appendChild(openHotkeysBtn);
+
+		const firstStatus = this.plugin.settings.statuses && this.plugin.settings.statuses[0];
+		const firstStatusLabel = firstStatus && firstStatus.label ? firstStatus.label : nrT('status.confirmed');
+		const cmdList = containerEl.createDiv({ cls: 'nr-settings-cmd-list' });
+		cmdList.createEl('div', { cls: 'nr-settings-cmd', text: nrT('settings.cmdHint1') });
+		cmdList.createEl('div', { cls: 'nr-settings-cmd', text: nrT('settings.cmdHint2', { label: firstStatusLabel }) });
+		cmdList.createEl('div', { cls: 'nr-settings-cmd', text: nrT('settings.cmdHint3') });
+		cmdList.createEl('div', { cls: 'nr-settings-cmd', text: nrT('settings.cmdHint4') });
 	}
 
 	/** 「圆点与右侧内容的间距」说明：圆点紧邻行号时说明作用于行号 */
@@ -306,28 +399,34 @@ class NrSettingsTab extends PluginSettingTab {
 		const resetBtn = nrMakeIconLabelBtn(doc, 'rotate-ccw', nrT('settings.resetStatuses'), 'nr-btn nr-btn--ghost');
 		resetBtn.addEventListener('click', async () => {
 			const prev = this.plugin.settings.statuses.map((s) => Object.assign({}, s));
+			const prevExportIds =
+				this.plugin.settings.exportOptions && Array.isArray(this.plugin.settings.exportOptions.includeStatusIds)
+					? this.plugin.settings.exportOptions.includeStatusIds.slice()
+					: [];
 			this.plugin.settings.statuses = nrDefaultStatusesForLocale(nrGetLocale());
+			if (this.plugin.settings.exportOptions && Array.isArray(this.plugin.settings.exportOptions.includeStatusIds)) {
+				const validIds = new Set(this.plugin.settings.statuses.map((s) => s.id));
+				this.plugin.settings.exportOptions.includeStatusIds =
+					this.plugin.settings.exportOptions.includeStatusIds.filter((id) => validIds.has(id));
+			}
 			await this.plugin.saveSettings();
 			this.plugin.refreshAllViews();
 			this.display();
-			const notice = new Notice(nrT('settings.statusesResetNotice'), 8000);
-			const noticeEl = notice && (notice.messageEl || notice.noticeEl);
-			if (noticeEl && typeof noticeEl.createSpan === 'function' && typeof noticeEl.createEl === 'function') {
-				noticeEl.textContent = '';
-				const span = noticeEl.createSpan({ text: nrT('settings.statusesResetNotice') });
-				span.addClass('nr-notice-text');
-				const undoBtn = noticeEl.createEl('button', { text: nrT('notice.undoBtn'), cls: 'nr-notice-undo' });
-				undoBtn.type = 'button';
-				undoBtn.addEventListener('click', async (e2) => {
-					e2.preventDefault();
-					if (notice.hide) notice.hide();
+			nrShowActionNotice(
+				nrT('settings.statusesResetNotice'),
+				nrT('notice.undoBtn'),
+				async () => {
 					this.plugin.settings.statuses = prev;
+					if (this.plugin.settings.exportOptions && Array.isArray(this.plugin.settings.exportOptions.includeStatusIds)) {
+						this.plugin.settings.exportOptions.includeStatusIds = prevExportIds;
+					}
 					await this.plugin.saveSettings();
 					this.plugin.refreshAllViews();
 					if (this.containerEl && this.containerEl.isConnected) this.display();
 					new Notice(nrT('settings.statusesRestoredNotice'), 2500);
-				});
-			}
+				},
+				8000
+			);
 		});
 		actionsBar.appendChild(resetBtn);
 
@@ -413,15 +512,25 @@ class NrSettingsTab extends PluginSettingTab {
 					iconErr.style.display = '';
 				}
 			};
+			let hadIconError = !initIconOk;
 			syncIconValid(initIconOk);
 			icon.addEventListener('input', () => {
 				const ok = nrMountIcon(ico, icon.value.trim() || 'circle', '•');
+				if (ok && hadIconError) {
+					syncIconValid(true);
+					hadIconError = false;
+				}
+			});
+			icon.addEventListener('blur', () => {
+				const ok = nrMountIcon(ico, icon.value.trim() || 'circle', '•');
 				syncIconValid(ok);
+				hadIconError = !ok;
 			});
 			icon.addEventListener('change', async () => {
 				status.icon = icon.value.trim() || 'circle';
 				const ok = nrMountIcon(ico, status.icon, '•');
 				syncIconValid(ok);
+				hadIconError = !ok;
 				await this.plugin.saveSettings();
 				this.plugin.refreshAllViews();
 			});
@@ -483,7 +592,16 @@ class NrSettingsTab extends PluginSettingTab {
 					new Notice(nrT('notice.minOneStatus'));
 					return;
 				}
-				this.plugin.settings.statuses.splice(index, 1);
+				const removed = this.plugin.settings.statuses.splice(index, 1);
+				const removedId = removed[0] && removed[0].id;
+				if (
+					removedId &&
+					this.plugin.settings.exportOptions &&
+					Array.isArray(this.plugin.settings.exportOptions.includeStatusIds)
+				) {
+					this.plugin.settings.exportOptions.includeStatusIds =
+						this.plugin.settings.exportOptions.includeStatusIds.filter((id) => id !== removedId);
+				}
 				await this.plugin.saveSettings();
 				this.plugin.refreshAllViews();
 				this.display();

@@ -22,6 +22,8 @@ class NrReviewStore {
 		this._readyDir = '';
 		/** @type {Object<string, string>|null} 轻量路径映射：filePath -> hash.json */
 		this._index = null;
+		this._indexLoading = null;
+		this._indexQueue = Promise.resolve();
 	}
 
 	get reviewDir() {
@@ -63,23 +65,36 @@ class NrReviewStore {
 		return `${this.reviewDir}/index.json`;
 	}
 
+	_enqueueIndex(fn) {
+		const run = () => Promise.resolve().then(fn);
+		const next = (this._indexQueue || Promise.resolve()).then(run, run);
+		this._indexQueue = next.catch(() => {});
+		return next;
+	}
+
 	async loadIndex() {
 		if (this._index) return this._index;
-		const map = {};
-		try {
-			const idxPath = this.indexPath();
-			if (await this.adapter.exists(idxPath)) {
-				const raw = JSON.parse(await this.adapter.read(idxPath));
-				const files = raw && typeof raw.files === 'object' && raw.files ? raw.files : {};
-				for (const k of Object.keys(files)) {
-					if (typeof files[k] === 'string' && files[k]) map[k] = files[k];
+		if (this._indexLoading) return this._indexLoading;
+		this._indexLoading = (async () => {
+			const map = {};
+			try {
+				const idxPath = this.indexPath();
+				if (await this.adapter.exists(idxPath)) {
+					const raw = JSON.parse(await this.adapter.read(idxPath));
+					const files = raw && typeof raw.files === 'object' && raw.files ? raw.files : {};
+					for (const k of Object.keys(files)) {
+						if (typeof files[k] === 'string' && files[k]) map[k] = files[k];
+					}
 				}
+			} catch (e) {
+				/* 索引损坏时退回空映射，不阻塞主数据读写 */
 			}
-		} catch (e) {
-			/* 索引损坏时退回空映射，不阻塞主数据读写 */
-		}
-		this._index = map;
-		return map;
+			this._index = map;
+			return map;
+		})().finally(() => {
+			this._indexLoading = null;
+		});
+		return this._indexLoading;
 	}
 
 	async writeIndex(map) {
@@ -108,49 +123,53 @@ class NrReviewStore {
 
 	async updateIndex(filePath, filename) {
 		if (!filePath) return;
-		try {
-			const map = await this.loadIndex();
-			if (filename) {
-				if (map[filePath] === filename) return;
-				map[filePath] = filename;
-			} else {
-				if (!(filePath in map)) return;
-				delete map[filePath];
+		return this._enqueueIndex(async () => {
+			try {
+				const map = await this.loadIndex();
+				if (filename) {
+					if (map[filePath] === filename) return;
+					map[filePath] = filename;
+				} else {
+					if (!(filePath in map)) return;
+					delete map[filePath];
+				}
+				await this.writeIndex(map);
+			} catch (e) {
+				console.error(`[${NR_ID}] 更新审阅索引失败`, e);
 			}
-			await this.writeIndex(map);
-		} catch (e) {
-			console.error(`[${NR_ID}] 更新审阅索引失败`, e);
-		}
+		});
 	}
 
 	/** 首次升级时为已有的审阅 JSON 自动回填 index.json（已存在则直接跳过） */
 	async ensureIndex() {
-		try {
-			const idxPath = this.indexPath();
-			if (await this.adapter.exists(idxPath)) return;
-			if (!this.adapter || typeof this.adapter.list !== 'function') return;
-			const listed = await this.adapter.list(this.reviewDir);
-			const files = (listed && listed.files) || [];
-			const map = {};
-			for (const full of files) {
-				const base = String(full).split('/').pop();
-				if (!base || !base.endsWith('.json') || base.endsWith('.bak.json') || base === 'index.json') {
-					continue;
-				}
-				try {
-					const raw = JSON.parse(await this.adapter.read(full));
-					if (raw && typeof raw.filePath === 'string' && raw.filePath) {
-						map[raw.filePath] = base;
+		return this._enqueueIndex(async () => {
+			try {
+				const idxPath = this.indexPath();
+				if (await this.adapter.exists(idxPath)) return;
+				if (!this.adapter || typeof this.adapter.list !== 'function') return;
+				const listed = await this.adapter.list(this.reviewDir);
+				const files = (listed && listed.files) || [];
+				const map = this._index ? Object.assign({}, this._index) : {};
+				for (const full of files) {
+					const base = String(full).split('/').pop();
+					if (!base || !base.endsWith('.json') || base.endsWith('.bak.json') || base === 'index.json') {
+						continue;
 					}
-				} catch (e) {
-					/* 跳过损坏文件 */
+					try {
+						const raw = JSON.parse(await this.adapter.read(full));
+						if (raw && typeof raw.filePath === 'string' && raw.filePath && !(raw.filePath in map)) {
+							map[raw.filePath] = base;
+						}
+					} catch (e) {
+						/* 跳过损坏文件 */
+					}
 				}
+				this._index = map;
+				if (Object.keys(map).length) await this.writeIndex(map);
+			} catch (e) {
+				/* 目录尚不存在或不支持 list 时忽略 */
 			}
-			this._index = map;
-			if (Object.keys(map).length) await this.writeIndex(map);
-		} catch (e) {
-			/* 目录尚不存在或不支持 list 时忽略 */
-		}
+		});
 	}
 
 	emptyData(filePath) {
@@ -340,9 +359,9 @@ class NrReviewStore {
 	/** 直接写入（不做防抖），空数据则删文件 */
 	async saveNow(filePath) {
 		// 没有成功读过磁盘就绝不写：否则会用内存里的空状态覆盖真实数据
-		if (!this.loaded.has(filePath)) return;
+		if (!this.loaded.has(filePath)) return false;
 		const data = this.cache.get(filePath);
-		if (!data) return;
+		if (!data) return false;
 		data.updatedAt = Date.now();
 		const path = this.pathFor(filePath);
 		try {
@@ -353,7 +372,7 @@ class NrReviewStore {
 				// 返回 undefined，loadInto() 访问 data.reviewEnabled 直接抛错
 				this.loaded.delete(filePath);
 				await this.updateIndex(filePath, null);
-				return;
+				return true;
 			}
 			await this.ensureDir();
 			const payload = {
@@ -369,8 +388,10 @@ class NrReviewStore {
 			};
 			await this.adapter.write(path, JSON.stringify(payload, null, 2));
 			await this.updateIndex(filePath, `${nrPathHashHex(filePath)}.json`);
+			return true;
 		} catch (e) {
 			console.error(`[${NR_ID}] 写入审阅数据失败`, e);
+			return false;
 		}
 	}
 
@@ -511,7 +532,10 @@ class NrReviewStore {
 					const parsed = this.normalize(hit.raw, newPath);
 					this.cache.set(newPath, parsed);
 					this.loaded.add(newPath);
-					await this.saveNow(newPath);
+					const saved = await this.saveNow(newPath);
+					if (!saved) {
+						return;
+					}
 					if (sourceFile !== this.pathFor(newPath)) {
 						await this.adapter.remove(sourceFile);
 					}
@@ -525,12 +549,18 @@ class NrReviewStore {
 		}
 		this.cache.delete(oldPath);
 		const wasLoaded = this.loaded.has(oldPath);
+		const wasFailed = this.failed.has(oldPath);
 		this.loaded.delete(oldPath);
 		this.failed.delete(oldPath);
 		data.filePath = newPath;
 		this.cache.set(newPath, data);
-		if (wasLoaded) this.loaded.add(newPath);
-		await this.saveNow(newPath);
+		if (!wasLoaded) {
+			if (wasFailed) this.failed.add(newPath);
+			return;
+		}
+		this.loaded.add(newPath);
+		const saved = await this.saveNow(newPath);
+		if (!saved) return;
 		if (oldPath !== newPath) await this.updateIndex(oldPath, null);
 		for (const candidate of [oldFile, oldLegacyFile]) {
 			if (candidate === this.pathFor(newPath)) continue;
@@ -589,6 +619,7 @@ function nrMarkSignature(blockMarks, inlineMarks, flags) {
 				m.resolved ? 1 : 0,
 				m.isOrphaned ? 1 : 0,
 				typeof m.startLine === 'number' ? m.startLine : '',
+				m.textHash || '',
 				m.note || '',
 			].join('\x1f')
 		)

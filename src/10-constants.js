@@ -6,7 +6,6 @@
  * ========================================================================== */
 
 const NR_ID = 'marginalia-review';
-const NR_NAME = 'Marginalia Review';
 const NR_SCHEMA_VERSION = 1;
 
 /** 规范化相对路径（运行期优先用 Obsidian normalizePath，纯函数环境自动回退） */
@@ -37,19 +36,28 @@ const NR_UNMARKED = '__unmarked__';
 const NR_NEUTRAL_COLOR = '#94a3b8';
 
 const NR_DEFAULT_STATUSES = [
-	{ id: 'confirmed', label: 'Confirmed', color: '#10b981', icon: 'check', countsAsDone: true },
+	{ id: 'confirmed', label: 'Confirmed', color: '#4d9a78', icon: 'check', countsAsDone: true },
 	{ id: 'pending', label: 'Pending', color: '#f59e0b', icon: 'clock', countsAsDone: false },
 	{ id: 'issue', label: 'Issue', color: '#ef4444', icon: 'alert-circle', countsAsDone: false },
 ];
 
 /** 划词预设色板 */
-const NR_PRESET_COLORS = ['#f59e0b', '#10b981', '#3b82f6', '#ef4444', '#8b5cf6'];
+const NR_PRESET_COLORS = ['#f59e0b', '#4d9a78', '#3b82f6', '#ef4444', '#8b5cf6'];
 
 const NR_INLINE_STYLES = [
 	{ id: 'highlight', icon: 'highlighter' },
 	{ id: 'underline', icon: 'underline' },
 	{ id: 'strikethrough', icon: 'strikethrough' },
 	{ id: 'bold', icon: 'bold' },
+];
+
+const NR_TOPBAR_TOOLS = [
+	{ id: 'dim', icon: 'eye', i18nKey: 'settings.toolDim' },
+	{ id: 'auto', icon: 'book-open-check', i18nKey: 'settings.toolAuto' },
+	{ id: 'markrest', icon: 'check-check', i18nKey: 'settings.toolMarkRest' },
+	{ id: 'memo', icon: 'notebook-pen', i18nKey: 'settings.toolMemo' },
+	{ id: 'drawer', icon: 'panel-right', i18nKey: 'settings.toolDrawer' },
+	{ id: 'clear', icon: 'trash-2', i18nKey: 'settings.toolClear' },
 ];
 
 const NR_DEFAULT_SETTINGS = {
@@ -63,6 +71,8 @@ const NR_DEFAULT_SETTINGS = {
 	gutterAlign: 'top',
 	/** 圆点与右侧内容（行号或正文）之间的距离（px），即 gutter 的右侧留白 */
 	gutterGap: 4,
+	/** 状态竖线与纯文本/标题首字之间的额外呼吸间距（px），0 为主题默认 */
+	barGap: 4,
 	/**
 	 * 圆点相对原生行号的位置（仅在开启行号时生效）：
 	 * 'left-of-numbers' | 'right-of-numbers' | 'hide-numbers'
@@ -85,6 +95,14 @@ const NR_DEFAULT_SETTINGS = {
 		includeAiPrompt: true,
 	},
 	aiPromptTemplate: '',
+	topbarTools: {
+		dim: true,
+		auto: true,
+		markrest: true,
+		memo: true,
+		drawer: true,
+		clear: true,
+	},
 };
 
 /** 运行时桥：CM6 扩展在纯函数里无法直接拿到插件实例，用单例登记。 */

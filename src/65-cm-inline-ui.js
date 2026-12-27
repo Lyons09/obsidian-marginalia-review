@@ -23,6 +23,26 @@ function nrFindInlineMarkForRange(value, from, to) {
 	return exact || cover;
 }
 
+/** 在覆盖位置 pos 的多条划词标记中选最精确的一条（区间最短优先，等长则带批注优先） */
+function nrFindInlineMarkAtPos(value, pos) {
+	if (!value || !Array.isArray(value.inlineMarks)) return null;
+	let best = null;
+	let bestLen = Infinity;
+	let bestHasComment = false;
+	for (const m of value.inlineMarks) {
+		if (m.isOrphaned || typeof m._from !== 'number' || typeof m._to !== 'number') continue;
+		if (m._from > pos || pos > m._to) continue;
+		const len = m._to - m._from;
+		const hasComment = !!(m.comment && String(m.comment).trim());
+		if (len < bestLen || (len === bestLen && hasComment && !bestHasComment)) {
+			best = m;
+			bestLen = len;
+			bestHasComment = hasComment;
+		}
+	}
+	return best;
+}
+
 /**
  * 批注微章：带文字批注的划词标记在区间末尾插一枚行内上标，
  * 正文里一眼区分「纯高亮 / 待处理批注 / 已解决批注」。
@@ -136,7 +156,7 @@ function nrCollectInlineDecorations(state, value) {
 					style: `--nr-inline-color:${c};--nr-inline-soft:${nrRgba(c, 0.22)};--nr-inline-soft-dim:${nrRgba(
 						c,
 						0.09
-					)}`,
+					)};--nr-inline-line-dim:${nrRgba(c, 0.36)}`,
 				},
 			}),
 		});
@@ -228,9 +248,7 @@ const nrInlineHoverExtension = nrCMView.hoverTooltip(
 	(view, pos) => {
 		const value = view.state.field(nrStateField, false);
 		if (!value || !value.enabled) return null;
-		const mark = value.inlineMarks.find(
-			(m) => !m.isOrphaned && typeof m._from === 'number' && m._from <= pos && pos <= m._to
-		);
+		const mark = nrFindInlineMarkAtPos(value, pos);
 		if (!mark) return null;
 		const plugin = NR_RUNTIME.plugin;
 		if (!plugin) return null;
@@ -465,9 +483,7 @@ const nrInlineTouchPlugin = nrCMView.EditorView.domEventHandlers({
 				nrHideInlineBar();
 				return;
 			}
-			const mark = value.inlineMarks.find(
-				(m) => !m.isOrphaned && typeof m._from === 'number' && m._from <= sel.head && sel.head <= m._to
-			);
+			const mark = nrFindInlineMarkAtPos(value, sel.head);
 			if (!mark) {
 				nrHideInlineBar();
 				return;

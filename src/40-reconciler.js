@@ -58,6 +58,10 @@ function nrSyncMarkMeta(mark, node) {
  */
 function nrResyncBlockMarks(nodes, marks, mapper) {
 	for (const mark of marks) {
+		if (mark.isOrphaned) {
+			mark._nodeIndex = -1;
+			continue;
+		}
 		let pos = typeof mark._pos === 'number' ? mark._pos : null;
 		if (pos === null) {
 			const line = typeof mark.startLine === 'number' ? mark.startLine : 0;
@@ -375,6 +379,11 @@ function nrResyncInlineMarks(text, marks, mapper, collapsed) {
 	const { starts } = nrSplitLines(text);
 	const kept = [];
 	for (const mark of marks) {
+		if (mark.isOrphaned) {
+			if (collapsed) collapsed.push(mark);
+			else if (String(mark.comment || '').trim()) kept.push(mark);
+			continue;
+		}
 		let from = typeof mark._from === 'number' ? mark._from : null;
 		let to = typeof mark._to === 'number' ? mark._to : null;
 		if (from === null || to === null) {

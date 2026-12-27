@@ -59,7 +59,7 @@ function nrIsTouchLike() {
 function nrDerivedColor(statuses) {
 	const list = Array.isArray(statuses) && statuses.length ? statuses : NR_DEFAULT_STATUSES;
 	const done = list.find((s) => s.countsAsDone);
-	return done ? done.color : '#10b981';
+	return done ? done.color : '#4d9a78';
 }
 
 /* --------------------------------------------------------------------------

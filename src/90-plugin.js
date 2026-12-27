@@ -82,12 +82,14 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 						'nr-native-linenums',
 						'nr-gutter-left-of-numbers',
 						'nr-gutter-right-of-numbers',
-						'nr-hide-linenums'
+						'nr-hide-linenums',
+						'nr-bar-gap-on'
 					);
 				}
 				if (cm.dom.style && cm.dom.style.removeProperty) {
 					cm.dom.style.removeProperty('--nr-dim-opacity');
 					cm.dom.style.removeProperty('--nr-gutter-gap');
+					cm.dom.style.removeProperty('--nr-bar-gap');
 				}
 				delete cm.dom.__nrVarSig;
 			}
@@ -145,11 +147,23 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		if (typeof merged.dimOpacity !== 'number') merged.dimOpacity = 0.6;
 		// 旧版本默认值是 0.48（一个不好理解的档位）；未改过设置的用户一次性迁到 0.6
 		if (!raw.rev && merged.dimOpacity === 0.48) merged.dimOpacity = 0.6;
-		if (!raw.rev) merged.rev = 1;
+		// v1.0.1 起默认完成态绿色从高饱和 #10b981 降饱和为 #4d9a78（仅一次性迁移旧默认）
+		if ((raw.rev || 0) < 2) {
+			const conf = merged.statuses.find((s) => s.id === 'confirmed');
+			if (conf && String(conf.color || '').toLowerCase() === '#10b981') {
+				conf.color = '#4d9a78';
+			}
+			merged.rev = 2;
+		}
 		if (typeof merged.hoverDelay !== 'number') merged.hoverDelay = 120;
 		if (merged.gutterAlign !== 'center') merged.gutterAlign = 'top';
 		if (typeof merged.gutterGap !== 'number' || !Number.isFinite(merged.gutterGap)) {
 			merged.gutterGap = 4;
+		}
+		if (typeof merged.barGap !== 'number' || !Number.isFinite(merged.barGap)) {
+			merged.barGap = 4;
+		} else {
+			merged.barGap = nrClamp(Math.round(merged.barGap), 0, 24);
 		}
 		if (
 			merged.gutterPosition !== 'right-of-numbers' &&
@@ -208,6 +222,11 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			includeAiPrompt: rawExport.includeAiPrompt !== false,
 		};
 		merged.aiPromptTemplate = typeof raw.aiPromptTemplate === 'string' ? raw.aiPromptTemplate : '';
+		const rawTools = raw.topbarTools && typeof raw.topbarTools === 'object' ? raw.topbarTools : {};
+		merged.topbarTools = {};
+		for (const t of NR_TOPBAR_TOOLS) {
+			merged.topbarTools[t.id] = rawTools[t.id] !== false;
+		}
 		delete merged.aiExport;
 		this.settings = merged;
 	}
@@ -872,7 +891,7 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		const value = cm.state.field(nrStateField);
 		const inline = value.inlineMarks.map(nrCloneMark);
 		const toggle = !!(opts && opts.toggle);
-		const exact = inline.find((m) => m._from === from0 && m._to === to0);
+		const exact = inline.find((m) => !m.isOrphaned && m._from === from0 && m._to === to0);
 		const covering = exact
 			? null
 			: inline.find((m) => m._from <= from0 && m._to >= to0 && !m.isOrphaned);
@@ -1372,6 +1391,7 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		cm.dispatch({
 			effects: nrEffectPatch.of({ enabled: next, statuses: this.settings.statuses }),
 		});
+		if (!next && view.file && nrIsMemoPopoverOpenFor(view.file.path)) nrCloseActivePopover();
 		this.persistView(view);
 		this.refreshView(view);
 		if (next) new Notice(nrT('notice.reviewEnabled'), 2000);
@@ -1835,20 +1855,12 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 	}
 
 	showRestoreNotice(lost, targetPath) {
-		const notice = new Notice('', 10000);
-		const el = notice.messageEl || notice.noticeEl;
-		if (!el) return;
-		el.textContent = '';
-		el.createSpan({
-			text: nrT('notice.externalDrop', { count: lost }),
-			cls: 'nr-notice-text',
-		});
-		const btn = el.createEl('button', { text: nrT('notice.restoreBackupBtn'), cls: 'nr-notice-undo' });
-		btn.addEventListener('click', (ev) => {
-			ev.preventDefault();
-			notice.hide();
-			this.restoreBackup(targetPath);
-		});
+		nrShowActionNotice(
+			nrT('notice.externalDrop', { count: lost }),
+			nrT('notice.restoreBackupBtn'),
+			() => this.restoreBackup(targetPath),
+			10000
+		);
 	}
 
 	async restoreBackup(viewOrPath) {
@@ -1928,18 +1940,7 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 	}
 
 	showUndoNotice(message) {
-		const notice = new Notice('', 10000);
-		const el = notice.messageEl || notice.noticeEl;
-		if (!el) return;
-		el.textContent = '';
-		const text = el.createSpan({ text: message });
-		text.addClass('nr-notice-text');
-		const btn = el.createEl('button', { text: nrT('notice.undoBtn'), cls: 'nr-notice-undo' });
-		btn.addEventListener('click', (ev) => {
-			ev.preventDefault();
-			notice.hide();
-			this.undoLastClear();
-		});
+		nrShowActionNotice(message, nrT('notice.undoBtn'), () => this.undoLastClear(), 10000);
 	}
 
 	async undoLastClear() {
@@ -2194,6 +2195,16 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			name: nrT('cmd.toggleDrawer'),
 			callback: withSourceView((view) => {
 				nrEnsureViewShell(this, view);
+				const value = nrViewState(view);
+				if (!value || !value.enabled) {
+					view.editor.cm.dispatch({
+						effects: nrEffectPatch.of({ enabled: true, statuses: this.settings.statuses }),
+					});
+					this.persistView(view);
+					this.refreshView(view);
+					nrToggleDrawer(this, view, true);
+					return;
+				}
 				nrRefreshViewShell(this, view);
 				nrToggleDrawer(this, view);
 			}),

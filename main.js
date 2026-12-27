@@ -6,7 +6,6 @@
  * ========================================================================== */
 
 const NR_ID = 'marginalia-review';
-const NR_NAME = 'Marginalia Review';
 const NR_SCHEMA_VERSION = 1;
 
 /** 规范化相对路径（运行期优先用 Obsidian normalizePath，纯函数环境自动回退） */
@@ -37,19 +36,28 @@ const NR_UNMARKED = '__unmarked__';
 const NR_NEUTRAL_COLOR = '#94a3b8';
 
 const NR_DEFAULT_STATUSES = [
-	{ id: 'confirmed', label: 'Confirmed', color: '#10b981', icon: 'check', countsAsDone: true },
+	{ id: 'confirmed', label: 'Confirmed', color: '#4d9a78', icon: 'check', countsAsDone: true },
 	{ id: 'pending', label: 'Pending', color: '#f59e0b', icon: 'clock', countsAsDone: false },
 	{ id: 'issue', label: 'Issue', color: '#ef4444', icon: 'alert-circle', countsAsDone: false },
 ];
 
 /** 划词预设色板 */
-const NR_PRESET_COLORS = ['#f59e0b', '#10b981', '#3b82f6', '#ef4444', '#8b5cf6'];
+const NR_PRESET_COLORS = ['#f59e0b', '#4d9a78', '#3b82f6', '#ef4444', '#8b5cf6'];
 
 const NR_INLINE_STYLES = [
 	{ id: 'highlight', icon: 'highlighter' },
 	{ id: 'underline', icon: 'underline' },
 	{ id: 'strikethrough', icon: 'strikethrough' },
 	{ id: 'bold', icon: 'bold' },
+];
+
+const NR_TOPBAR_TOOLS = [
+	{ id: 'dim', icon: 'eye', i18nKey: 'settings.toolDim' },
+	{ id: 'auto', icon: 'book-open-check', i18nKey: 'settings.toolAuto' },
+	{ id: 'markrest', icon: 'check-check', i18nKey: 'settings.toolMarkRest' },
+	{ id: 'memo', icon: 'notebook-pen', i18nKey: 'settings.toolMemo' },
+	{ id: 'drawer', icon: 'panel-right', i18nKey: 'settings.toolDrawer' },
+	{ id: 'clear', icon: 'trash-2', i18nKey: 'settings.toolClear' },
 ];
 
 const NR_DEFAULT_SETTINGS = {
@@ -63,6 +71,8 @@ const NR_DEFAULT_SETTINGS = {
 	gutterAlign: 'top',
 	/** 圆点与右侧内容（行号或正文）之间的距离（px），即 gutter 的右侧留白 */
 	gutterGap: 4,
+	/** 状态竖线与纯文本/标题首字之间的额外呼吸间距（px），0 为主题默认 */
+	barGap: 4,
 	/**
 	 * 圆点相对原生行号的位置（仅在开启行号时生效）：
 	 * 'left-of-numbers' | 'right-of-numbers' | 'hide-numbers'
@@ -85,6 +95,14 @@ const NR_DEFAULT_SETTINGS = {
 		includeAiPrompt: true,
 	},
 	aiPromptTemplate: '',
+	topbarTools: {
+		dim: true,
+		auto: true,
+		markrest: true,
+		memo: true,
+		drawer: true,
+		clear: true,
+	},
 };
 
 /** 运行时桥：CM6 扩展在纯函数里无法直接拿到插件实例，用单例登记。 */
@@ -371,7 +389,6 @@ const NR_I18N = {
 		'common.save': 'Save',
 		'common.delete': 'Delete',
 		'common.edit': 'Edit',
-		'common.remove': 'Remove',
 		'common.note': 'Note',
 		'common.fallbackNoteName': 'Current note',
 		'common.statusFallback': 'Status',
@@ -389,6 +406,7 @@ const NR_I18N = {
 		'style.bold': 'Bold',
 		'color.#f59e0b': 'Amber',
 		'color.#10b981': 'Emerald',
+		'color.#4d9a78': 'Sage green',
 		'color.#3b82f6': 'Blue',
 		'color.#ef4444': 'Red',
 		'color.#8b5cf6': 'Violet',
@@ -462,6 +480,7 @@ const NR_I18N = {
 		'memo.resizeAria': 'Drag to resize note memo',
 		'memo.previewAria': 'Rendered note memo preview. Press Enter or click to edit.',
 		'memo.dragHint': 'Drag to move · Double-click to reset position',
+		'memo.resetPosition': 'Reset position',
 		'memo.positionReset': 'Note memo position reset',
 		'memo.clearedNotice': 'Note memo cleared',
 		'memo.restoredNotice': 'Note memo restored',
@@ -481,7 +500,6 @@ const NR_I18N = {
 		'drawer.orphan': 'Text changed',
 		'drawer.orphanTip': 'The original text was edited or deleted and cannot be located automatically.',
 		'drawer.copyExport': 'Copy to clipboard',
-		'drawer.copyExportTip': 'Copy selected review contents to clipboard',
 		'drawer.exportOptions': 'What to copy',
 		'drawer.exportMemo': 'Note memo',
 		'drawer.exportComments': 'All open block & inline notes',
@@ -512,6 +530,7 @@ const NR_I18N = {
 		'export.aiReviewData': '- **Review data**: `{path}` (optional JSON reference)',
 		'export.aiCopied': 'Review content with prompt copied to clipboard',
 		'export.jsonPathCopied': 'Review JSON path copied: {path}',
+		'export.noReviewFile': 'No saved review data for this note yet',
 		'export.emptyNotice': 'Nothing matches your selected copy options',
 		'export.memoHeading': '### Note memo',
 		'export.empty': '_No pending items._',
@@ -552,7 +571,7 @@ const NR_I18N = {
 
 		// Settings
 		'settings.intro': 'All marks and comments are stored separately without modifying your notes.',
-		'settings.headingGeneral': 'General',
+		'settings.headingGeneral': 'General & statuses',
 		'settings.languageName': 'Language',
 		'settings.languageDesc': 'Choose the display language for Marginalia Review. Reload the plugin to update command palette names.',
 		'settings.langAuto': 'Follow Obsidian',
@@ -581,48 +600,57 @@ const NR_I18N = {
 		'settings.colIcon': 'Lucide icon',
 		'settings.colDone': 'Progress',
 		'settings.invalidIconHint': 'Unknown Lucide icon — using fallback dot',
-		'settings.headingAppearance': 'Appearance',
+		'settings.headingToolbar': 'Toolbar & panels',
+		'settings.topbarToolsName': 'Topbar action buttons',
+		'settings.topbarToolsDesc': 'Choose which action icons appear on the right side of the review bar. Hidden actions remain available in the command palette and hotkeys.',
+		'settings.toolDim': 'Dim completed',
+		'settings.toolAuto': 'Auto-mark',
+		'settings.toolMarkRest': 'Mark remaining',
+		'settings.toolMemo': 'Note memo',
+		'settings.toolDrawer': 'Summary drawer',
+		'settings.toolClear': 'Clear marks',
+		'settings.panelSizesSummary': 'Default panel & memo sizes',
+		'settings.panelSizesHint': 'Dragging the drawer edge or memo corners updates these automatically.',
+		'settings.drawerWidthName': 'Default summary drawer width',
+		'settings.drawerWidthDesc': 'Initial width of the right-side summary drawer in pixels.',
+		'settings.memoWidthName': 'Default note memo width',
+		'settings.memoWidthDesc': 'Width of the floating note memo in pixels.',
+		'settings.memoHeightName': 'Default note memo height',
+		'settings.memoHeightDesc': 'Height of the floating note memo in pixels.',
+		'settings.memoPosName': 'Note memo default position',
+		'settings.memoPosDesc': 'Where the floating note memo opens inside the editor. Dragging its header remembers a custom position; click the header reset icon or double-click the header to reset.',
+		'settings.memoPosTopRight': 'Top right (default)',
+		'settings.memoPosBottomRight': 'Bottom right',
+		'settings.memoPosTopLeft': 'Top left',
+		'settings.memoPosBottomLeft': 'Bottom left',
+		'settings.memoPosCustom': 'Remember dragged position (defaults to top right)',
+		'settings.headingReview': 'Margin & review',
+		'settings.autoIssueName': 'Auto-mark block as "{label}" when adding a note',
+		'settings.autoIssueDesc': 'When writing a note on an unmarked or completed block, assign "{label}" automatically.',
+		'settings.dimOpacityName': 'Completed block opacity',
+		'settings.dimOpacityDesc': 'Opacity (%) when dimming completed blocks. Hovering or editing restores full contrast. Default: 60%.',
 		'settings.gutterAlignName': 'Gutter dot alignment',
 		'settings.gutterAlignDesc': '"Top" aligns with the bullet or fold arrow; "Center" centers vertically on multi-line blocks.',
 		'settings.gutterAlignTop': 'Top (aligned with first line, default)',
 		'settings.gutterAlignCenter': 'Center vertically',
 		'settings.gutterPosName': 'Dot position relative to line numbers',
 		'settings.gutterPosDesc': 'Applies only when line numbers are enabled.',
+		'settings.gutterPosDescDisabled': 'Editor line numbers are currently turned off, so this setting has no effect.',
 		'settings.gutterPosLeft': 'Left of line numbers (default)',
 		'settings.gutterPosRight': 'Right of line numbers (next to text)',
 		'settings.gutterPosHide': 'Hide line numbers while reviewing',
 		'settings.gutterGapName': 'Gap next to gutter dot',
 		'settings.gutterGapToNumbers': 'Distance between the dot and line numbers (px).',
 		'settings.gutterGapToText': 'Distance between the dot and note text (px). Too small may overlap fold arrows.',
-		'settings.drawerWidthName': 'Default summary drawer width',
-		'settings.drawerWidthDesc': 'Initial width of the right-side drawer in pixels. You can also drag its left edge.',
-		'settings.memoWidthName': 'Default note memo width',
-		'settings.memoWidthDesc': 'Width of the floating note memo in pixels. Dragging its edge or corner updates this automatically.',
-		'settings.memoHeightName': 'Default note memo height',
-		'settings.memoHeightDesc': 'Height of the floating note memo in pixels. Dragging its edge or corner updates this automatically.',
-		'settings.memoPosName': 'Note memo default position',
-		'settings.memoPosDesc': 'Choose where the floating note memo opens inside the editor. Dragging its header remembers a custom position; double-click the header to reset.',
-		'settings.memoPosTopRight': 'Top right (default)',
-		'settings.memoPosBottomRight': 'Bottom right',
-		'settings.memoPosTopLeft': 'Top left',
-		'settings.memoPosBottomLeft': 'Bottom left',
-		'settings.memoPosCustom': 'Remember dragged position',
-		'settings.headingBehavior': 'Behavior',
-		'settings.autoIssueName': 'Auto-mark block as pending when adding a note',
-		'settings.autoIssueDesc': 'When writing a note on an unmarked or completed block, assign a pending status automatically.',
-		'settings.dimOpacityName': 'Completed block opacity',
-		'settings.dimOpacityDesc': 'Lower values fade more. Hovering or editing restores full contrast. Default: 60%.',
+		'settings.barGapName': 'Gap between status bar and text',
+		'settings.barGapDesc': 'Extra horizontal space (px) between the left status bar and plain paragraphs or headings. Set to 0 to use theme default.',
+		'settings.hoverDelayName': 'Status menu hover delay',
+		'settings.hoverDelayDesc': 'Milliseconds to wait before opening the status menu when hovering a dot.',
 		'settings.preserveScrollName': 'Preserve reading position on external edits',
 		'settings.preserveScrollDesc': 'Keep the viewport anchored to the same block when an external tool updates the file.',
-		'settings.hoverDelayName': 'Hover menu delay',
-		'settings.hoverDelayDesc': 'Milliseconds to wait before opening the status menu on dot hover.',
-		'settings.headingData': 'Storage',
-		'settings.dataCounting': 'Counting…',
-		'settings.dataCount': '{count} notes have saved review data',
-		'settings.dataDesc': 'Stored per note without touching Markdown files. Clearing all marks removes the record automatically.',
-		'settings.headingAi': 'AI workflow',
+		'settings.headingAi': 'AI & copy export',
 		'settings.aiPromptName': 'Prompt template for clipboard copy',
-		'settings.aiPromptDesc': 'Prepended when "Prepend prompt header" is checked in the drawer copy menu. Defaults to an AI revision instruction you can paste into any AI chat, or customize it into your own template. Leave blank or reset to restore the default.',
+		'settings.aiPromptDesc': 'Prepended when "Prepend prompt header" is checked in the summary drawer copy menu. Leave blank or click Reset default to restore the built-in AI revision prompt.',
 		'settings.aiPromptReset': 'Reset default',
 		'settings.aiPromptResetNotice': 'AI prompt reset to default',
 		'settings.aiAgentName': 'Local AI agent instructions',
@@ -630,10 +658,15 @@ const NR_I18N = {
 		'settings.copyAiSnippet': 'Copy AI agent instructions',
 		'settings.aiSnippetCopied': 'AI agent snippet copied (paste into CLAUDE.md / AGENTS.md)',
 		'settings.aiSnippetBody': '## Review Feedback (Marginalia Review)\nWhen asked to revise a note based on my review comments:\n1. Look up the note path in `{indexPath}` to find its review JSON filename inside `{reviewDir}/`.\n2. Read `noteMemo`, unresolved `blockMarks` (with non-empty `note` or non-done `statusId`), and unresolved `inlineMarks` (with non-empty `comment`).\n3. Edit only the flagged sections or passages, keeping the rest of the note untouched.',
+		'settings.headingStorage': 'Storage & hotkeys',
+		'settings.dataCounting': 'Counting…',
+		'settings.dataCount': '{count} notes have saved review data',
+		'settings.dataDesc': 'Stored per note without touching Markdown files. Clearing all marks removes the record automatically.',
 		'settings.headingHotkeys': 'Hotkeys',
 		'settings.hotkeysDesc': 'Every action is registered as a command. Search for "Marginalia Review" in Settings → Hotkeys to bind keys. Common commands:',
+		'settings.openHotkeysBtn': 'Open Hotkeys',
 		'settings.cmdHint1': 'Toggle review mode',
-		'settings.cmdHint2': 'Mark current block with status 1',
+		'settings.cmdHint2': 'Mark current block as "{label}"',
 		'settings.cmdHint3': 'Add or edit block note',
 		'settings.cmdHint4': 'Jump to next unmarked block',
 
@@ -666,7 +699,6 @@ const NR_I18N = {
 		'common.save': '保存',
 		'common.delete': '删除',
 		'common.edit': '编辑',
-		'common.remove': '移除',
 		'common.note': '备注',
 		'common.fallbackNoteName': '当前笔记',
 		'common.statusFallback': '状态',
@@ -684,6 +716,7 @@ const NR_I18N = {
 		'style.bold': '加粗',
 		'color.#f59e0b': '琥珀黄',
 		'color.#10b981': '翠绿',
+		'color.#4d9a78': '青绿',
 		'color.#3b82f6': '天蓝',
 		'color.#ef4444': '珊瑚红',
 		'color.#8b5cf6': '紫罗兰',
@@ -757,6 +790,7 @@ const NR_I18N = {
 		'memo.resizeAria': '拖动调整备忘窗口大小',
 		'memo.previewAria': '整篇备忘预览，按回车或点击编辑',
 		'memo.dragHint': '按住拖动位置 · 双击复位',
+		'memo.resetPosition': '复位位置',
 		'memo.positionReset': '已重置整篇备忘位置',
 		'memo.clearedNotice': '已清空整篇备忘',
 		'memo.restoredNotice': '已恢复整篇备忘',
@@ -776,7 +810,6 @@ const NR_I18N = {
 		'drawer.orphan': '原文已改',
 		'drawer.orphanTip': '对应正文已被修改或删除，无法自动定位',
 		'drawer.copyExport': '复制到剪贴板',
-		'drawer.copyExportTip': '按当前勾选项复制到剪贴板',
 		'drawer.exportOptions': '选择复制内容',
 		'drawer.exportMemo': '整篇备忘',
 		'drawer.exportComments': '全部未解决的段落备注与行内批注',
@@ -848,7 +881,7 @@ const NR_I18N = {
 
 		// 设置页
 		'settings.intro': '所有标记与批注均独立保存，不修改笔记正文。',
-		'settings.headingGeneral': '常规',
+		'settings.headingGeneral': '常规与状态类别',
 		'settings.languageName': '界面语言',
 		'settings.languageDesc': '选择 Marginalia Review 的界面语言。切换后重载插件可更新命令面板中的命令名称。',
 		'settings.langAuto': '跟随 Obsidian',
@@ -877,48 +910,57 @@ const NR_I18N = {
 		'settings.colIcon': 'Lucide 图标',
 		'settings.colDone': '计入进度',
 		'settings.invalidIconHint': '未找到该 Lucide 图标，已回退为默认圆点',
-		'settings.headingAppearance': '外观',
+		'settings.headingToolbar': '顶栏与面板',
+		'settings.topbarToolsName': '顶栏功能按钮',
+		'settings.topbarToolsDesc': '勾选要在审阅条右侧显示的功能按钮。隐藏后仍可通过命令面板或快捷键调用。',
+		'settings.toolDim': '弱化已完成',
+		'settings.toolAuto': '随阅读标记',
+		'settings.toolMarkRest': '标完剩余',
+		'settings.toolMemo': '整篇备忘',
+		'settings.toolDrawer': '汇总面板',
+		'settings.toolClear': '清除标记',
+		'settings.panelSizesSummary': '面板与备忘默认尺寸',
+		'settings.panelSizesHint': '日常直接拖动汇总面板左边缘或备忘角落即会自动记住，一般无需手动调整。',
+		'settings.drawerWidthName': '汇总面板默认宽度',
+		'settings.drawerWidthDesc': '右侧汇总面板的初始宽度（像素）。',
+		'settings.memoWidthName': '整篇备忘浮窗宽度',
+		'settings.memoWidthDesc': '整篇备忘浮窗的宽度（像素）。',
+		'settings.memoHeightName': '整篇备忘浮窗高度',
+		'settings.memoHeightDesc': '整篇备忘浮窗的高度（像素）。',
+		'settings.memoPosName': '整篇备忘默认位置',
+		'settings.memoPosDesc': '整篇备忘浮窗打开时的默认位置。拖动标题栏会自动记住自定义位置，点标题栏复位图标或双击标题栏可复位。',
+		'settings.memoPosTopRight': '右上角（默认）',
+		'settings.memoPosBottomRight': '右下角',
+		'settings.memoPosTopLeft': '左上角',
+		'settings.memoPosBottomLeft': '左下角',
+		'settings.memoPosCustom': '跟随上次拖动位置（默认右上角）',
+		'settings.headingReview': '页边与审阅体验',
+		'settings.autoIssueName': '写段落备注时自动标为「{label}」',
+		'settings.autoIssueDesc': '给未标记或已完成段落写备注时，自动设为「{label}」方便稍后跟进。',
+		'settings.dimOpacityName': '已完成段落不透明度',
+		'settings.dimOpacityDesc': '开启「弱化已完成」时的不透明度（%），鼠标移入或编辑该段自动恢复清晰。默认 60%。',
 		'settings.gutterAlignName': '左侧圆点对齐方式',
 		'settings.gutterAlignDesc': '「首行对齐」与列表圆点、折叠三角平齐；「整段居中」位于段落垂直中线。',
 		'settings.gutterAlignTop': '首行对齐（与列表圆点平齐，默认）',
 		'settings.gutterAlignCenter': '整段垂直居中',
 		'settings.gutterPosName': '圆点与行号的位置',
 		'settings.gutterPosDesc': '仅在开启行号时生效。',
+		'settings.gutterPosDescDisabled': '当前未开启编辑器行号，此设置暂不生效。',
 		'settings.gutterPosLeft': '行号左侧（默认）',
 		'settings.gutterPosRight': '行号右侧，紧邻正文',
 		'settings.gutterPosHide': '审阅时隐藏行号',
 		'settings.gutterGapName': '圆点与右侧内容的间距',
 		'settings.gutterGapToNumbers': '圆点到行号的距离（像素）。',
 		'settings.gutterGapToText': '圆点到正文的距离（像素）。过小时标题的折叠三角可能压到圆点。',
-		'settings.drawerWidthName': '汇总面板默认宽度',
-		'settings.drawerWidthDesc': '右侧汇总面板的初始宽度（像素），展开后也可拖动左边缘调整。',
-		'settings.memoWidthName': '整篇备忘浮窗宽度',
-		'settings.memoWidthDesc': '整篇备忘浮窗的宽度（像素），打开后也可直接拖动边缘或角落调整并自动记住。',
-		'settings.memoHeightName': '整篇备忘浮窗高度',
-		'settings.memoHeightDesc': '整篇备忘浮窗的高度（像素），拖动调整后会自动记住。',
-		'settings.memoPosName': '整篇备忘默认位置',
-		'settings.memoPosDesc': '选择整篇备忘浮窗打开时的位置。按住标题栏拖动会自动记住自定义位置，双击标题栏可复位。',
-		'settings.memoPosTopRight': '右上角（默认）',
-		'settings.memoPosBottomRight': '右下角',
-		'settings.memoPosTopLeft': '左上角',
-		'settings.memoPosBottomLeft': '左下角',
-		'settings.memoPosCustom': '记住上次拖动位置',
-		'settings.headingBehavior': '行为',
-		'settings.autoIssueName': '写段落备注时自动标为待处理',
-		'settings.autoIssueDesc': '给未标记或已确认的段落写备注时，自动归入待处理状态，方便稍后集中修改。',
-		'settings.dimOpacityName': '已读段落的不透明度',
-		'settings.dimOpacityDesc': '数值越低越淡，鼠标移入或编辑该段时自动恢复清晰。默认 60%。',
+		'settings.barGapName': '状态竖线与正文的间距',
+		'settings.barGapDesc': '为纯文本段落和标题预留左侧状态竖线到文字的呼吸间距（像素）。设为 0 则保持主题默认。',
+		'settings.hoverDelayName': '悬停展开状态菜单延迟',
+		'settings.hoverDelayDesc': '鼠标停在左侧圆点后，等待多久展开状态菜单（毫秒）。',
 		'settings.preserveScrollName': '外部修改文档后保持阅读位置',
 		'settings.preserveScrollDesc': '文档被外部工具改写刷新时，自动回到当前阅读位置，避免跳回开头。',
-		'settings.hoverDelayName': '悬停展开操作条的延迟',
-		'settings.hoverDelayDesc': '鼠标停在左侧圆点后，等待多久展开状态菜单（毫秒）。',
-		'settings.headingData': '数据位置',
-		'settings.dataCounting': '统计中…',
-		'settings.dataCount': '当前存有 {count} 篇笔记的审阅数据',
-		'settings.dataDesc': '每篇笔记独立保存，不修改正文；清空全部标记后会自动移除对应记录。',
-		'settings.headingAi': 'AI 协作',
-		'settings.aiPromptName': '手动复制时的前置提示词',
-		'settings.aiPromptDesc': '在抽屉「复制到剪贴板」勾选「附带前置提示词」时加在最前面。默认是一段审阅修订指令，适合手动粘贴给任意 AI 对话窗口，也可按需改成自己的通用模板；留空或恢复默认即可还原。',
+		'settings.headingAi': 'AI 协作与复制导出',
+		'settings.aiPromptName': '剪贴板前置提示词',
+		'settings.aiPromptDesc': '在汇总面板勾选「附带前置提示词」复制时加在开头；留空或点击恢复默认即可还原内置 AI 修订指令。',
 		'settings.aiPromptReset': '恢复默认',
 		'settings.aiPromptResetNotice': '已恢复默认 AI 提示词',
 		'settings.aiAgentName': '本地 AI 代理直读指引',
@@ -926,11 +968,16 @@ const NR_I18N = {
 		'settings.copyAiSnippet': '复制 AI 代理指引',
 		'settings.aiSnippetCopied': '已复制 AI 代理指引（可粘贴到 CLAUDE.md / AGENTS.md）',
 		'settings.aiSnippetBody': '## 审阅意见（Marginalia Review）\n当用户要求根据审阅批注修改某篇笔记时：\n1. 先在 `{indexPath}` 中查找该笔记路径对应的审阅 JSON 文件名（位于 `{reviewDir}/` 下）。\n2. 读取其中的 `noteMemo`、未解决的 `blockMarks`（有非空 `note` 或非完成态 `statusId`）以及未解决的 `inlineMarks`（有非空 `comment`）。\n3. 仅修改被标注的段落或划词位置，其余未提及内容保持原样。',
+		'settings.headingStorage': '存储与快捷键',
+		'settings.dataCounting': '统计中…',
+		'settings.dataCount': '当前存有 {count} 篇笔记的审阅数据',
+		'settings.dataDesc': '每篇笔记独立保存，不修改正文；清空全部标记后会自动移除对应记录。',
 		'settings.headingHotkeys': '快捷键',
 		'settings.hotkeysDesc': '所有审阅操作都已注册为命令，可在「设置 → 快捷键」中搜索 Marginalia Review 自行绑定。常用的有：',
+		'settings.openHotkeysBtn': '打开快捷键设置',
 		'settings.cmdHint1': '开启/关闭审阅模式',
-		'settings.cmdHint2': '标记当前段落为第 1 个状态',
-		'settings.cmdHint3': '为当前段落写备注',
+		'settings.cmdHint2': '标记当前段落为「{label}」',
+		'settings.cmdHint3': '为当前段落添加/编辑问题备注',
 		'settings.cmdHint4': '跳转到下一处未审阅段落',
 
 		// 命令
@@ -1009,11 +1056,43 @@ function nrGetDomEnv(el) {
 	return { doc, win };
 }
 
-/** 元素当前是否在某个（可能是副屏的）窗口里真实可见 */
-function nrIsElementVisible(el) {
-	if (!el || !el.isConnected) return false;
-	const rect = el.getBoundingClientRect();
-	return rect.width > 0 || rect.height > 0;
+/** 测算目标区域与 Obsidian 底部 .status-bar 的重叠高度（px，无重叠返回 0） */
+function nrMeasureStatusBarOverlap(doc, targetRect, maxInset) {
+	if (!doc || typeof doc.querySelector !== 'function' || !targetRect) return 0;
+	if (!(targetRect.width > 0 && targetRect.height > 0)) return 0;
+	const statusBar = doc.querySelector('.status-bar');
+	if (!statusBar || typeof statusBar.getBoundingClientRect !== 'function') return 0;
+	const sRect = statusBar.getBoundingClientRect();
+	const overlaps =
+		sRect.width > 0 &&
+		sRect.height > 0 &&
+		sRect.left < targetRect.right - 2 &&
+		sRect.right > targetRect.left + 2 &&
+		sRect.top < targetRect.bottom &&
+		sRect.bottom > targetRect.top;
+	if (!overlaps) return 0;
+	return nrClamp(Math.ceil(targetRect.bottom - sRect.top) + 6, 0, typeof maxInset === 'number' ? maxInset : 72);
+}
+
+/** 展示带单个操作按钮的 Notice（撤销 / 恢复备份等复用） */
+function nrShowActionNotice(message, buttonText, onClick, timeout) {
+	const NoticeCtor = typeof nrObsidian !== 'undefined' && nrObsidian ? nrObsidian.Notice : null;
+	if (typeof NoticeCtor !== 'function') return null;
+	const notice = new NoticeCtor(message, typeof timeout === 'number' ? timeout : 8000);
+	const el = notice && (notice.messageEl || notice.noticeEl);
+	if (el && typeof el.createSpan === 'function' && typeof el.createEl === 'function') {
+		el.textContent = '';
+		const span = el.createSpan({ text: message });
+		if (span && typeof span.addClass === 'function') span.addClass('nr-notice-text');
+		const btn = el.createEl('button', { text: buttonText, cls: 'nr-notice-undo' });
+		btn.type = 'button';
+		btn.addEventListener('click', (ev) => {
+			ev.preventDefault();
+			if (notice.hide) notice.hide();
+			if (onClick) onClick();
+		});
+	}
+	return notice;
 }
 
 /**
@@ -1160,14 +1239,6 @@ function nrBindFocusTrap(el) {
 	};
 }
 
-/** 创建元素的便捷函数，始终使用传入 doc */
-function nrEl(doc, tag, className, text) {
-	const el = doc.createElement(tag);
-	if (className) el.className = className;
-	if (text != null) el.textContent = text;
-	return el;
-}
-
 /**
  * 把「MarkdownView 或 CM6 EditorView」统一成 CM6 EditorView。
  * CM6 扩展回传的永远是 EditorView，插件内部动作拿到的是 MarkdownView，
@@ -1235,15 +1306,18 @@ function nrApplyEditorVars(cm, settings) {
 	const dim = settings.dimOpacity == null ? 0.6 : settings.dimOpacity;
 	const align = settings.gutterAlign === 'center' ? 'center' : 'top';
 	const gap = settings.gutterGap == null ? 4 : settings.gutterGap;
+	const barGap = settings.barGap == null ? 4 : nrClamp(settings.barGap, 0, 24);
 	// 类名 toggle 到相同值不会触发样式失效，每次进来都写一遍，
 	// 避免任何一条路径漏写导致对齐方式停在旧值上。
 	dom.classList.toggle('nr-gutter-top', align === 'top');
 	dom.classList.toggle('nr-gutter-center', align === 'center');
-	const sig = `${dim}|${gap}`;
+	dom.classList.toggle('nr-bar-gap-on', barGap > 0);
+	const sig = `${dim}|${gap}|${barGap}`;
 	if (dom.__nrVarSig === sig) return false;
 	dom.__nrVarSig = sig;
 	dom.style.setProperty('--nr-dim-opacity', String(dim));
 	dom.style.setProperty('--nr-gutter-gap', `${gap}px`);
+	dom.style.setProperty('--nr-bar-gap', `${barGap}px`);
 	return true;
 }
 
@@ -1963,6 +2037,10 @@ function nrSyncMarkMeta(mark, node) {
  */
 function nrResyncBlockMarks(nodes, marks, mapper) {
 	for (const mark of marks) {
+		if (mark.isOrphaned) {
+			mark._nodeIndex = -1;
+			continue;
+		}
 		let pos = typeof mark._pos === 'number' ? mark._pos : null;
 		if (pos === null) {
 			const line = typeof mark.startLine === 'number' ? mark.startLine : 0;
@@ -2280,6 +2358,11 @@ function nrResyncInlineMarks(text, marks, mapper, collapsed) {
 	const { starts } = nrSplitLines(text);
 	const kept = [];
 	for (const mark of marks) {
+		if (mark.isOrphaned) {
+			if (collapsed) collapsed.push(mark);
+			else if (String(mark.comment || '').trim()) kept.push(mark);
+			continue;
+		}
 		let from = typeof mark._from === 'number' ? mark._from : null;
 		let to = typeof mark._to === 'number' ? mark._to : null;
 		if (from === null || to === null) {
@@ -2337,6 +2420,8 @@ class NrReviewStore {
 		this._readyDir = '';
 		/** @type {Object<string, string>|null} 轻量路径映射：filePath -> hash.json */
 		this._index = null;
+		this._indexLoading = null;
+		this._indexQueue = Promise.resolve();
 	}
 
 	get reviewDir() {
@@ -2378,23 +2463,36 @@ class NrReviewStore {
 		return `${this.reviewDir}/index.json`;
 	}
 
+	_enqueueIndex(fn) {
+		const run = () => Promise.resolve().then(fn);
+		const next = (this._indexQueue || Promise.resolve()).then(run, run);
+		this._indexQueue = next.catch(() => {});
+		return next;
+	}
+
 	async loadIndex() {
 		if (this._index) return this._index;
-		const map = {};
-		try {
-			const idxPath = this.indexPath();
-			if (await this.adapter.exists(idxPath)) {
-				const raw = JSON.parse(await this.adapter.read(idxPath));
-				const files = raw && typeof raw.files === 'object' && raw.files ? raw.files : {};
-				for (const k of Object.keys(files)) {
-					if (typeof files[k] === 'string' && files[k]) map[k] = files[k];
+		if (this._indexLoading) return this._indexLoading;
+		this._indexLoading = (async () => {
+			const map = {};
+			try {
+				const idxPath = this.indexPath();
+				if (await this.adapter.exists(idxPath)) {
+					const raw = JSON.parse(await this.adapter.read(idxPath));
+					const files = raw && typeof raw.files === 'object' && raw.files ? raw.files : {};
+					for (const k of Object.keys(files)) {
+						if (typeof files[k] === 'string' && files[k]) map[k] = files[k];
+					}
 				}
+			} catch (e) {
+				/* 索引损坏时退回空映射，不阻塞主数据读写 */
 			}
-		} catch (e) {
-			/* 索引损坏时退回空映射，不阻塞主数据读写 */
-		}
-		this._index = map;
-		return map;
+			this._index = map;
+			return map;
+		})().finally(() => {
+			this._indexLoading = null;
+		});
+		return this._indexLoading;
 	}
 
 	async writeIndex(map) {
@@ -2423,49 +2521,53 @@ class NrReviewStore {
 
 	async updateIndex(filePath, filename) {
 		if (!filePath) return;
-		try {
-			const map = await this.loadIndex();
-			if (filename) {
-				if (map[filePath] === filename) return;
-				map[filePath] = filename;
-			} else {
-				if (!(filePath in map)) return;
-				delete map[filePath];
+		return this._enqueueIndex(async () => {
+			try {
+				const map = await this.loadIndex();
+				if (filename) {
+					if (map[filePath] === filename) return;
+					map[filePath] = filename;
+				} else {
+					if (!(filePath in map)) return;
+					delete map[filePath];
+				}
+				await this.writeIndex(map);
+			} catch (e) {
+				console.error(`[${NR_ID}] 更新审阅索引失败`, e);
 			}
-			await this.writeIndex(map);
-		} catch (e) {
-			console.error(`[${NR_ID}] 更新审阅索引失败`, e);
-		}
+		});
 	}
 
 	/** 首次升级时为已有的审阅 JSON 自动回填 index.json（已存在则直接跳过） */
 	async ensureIndex() {
-		try {
-			const idxPath = this.indexPath();
-			if (await this.adapter.exists(idxPath)) return;
-			if (!this.adapter || typeof this.adapter.list !== 'function') return;
-			const listed = await this.adapter.list(this.reviewDir);
-			const files = (listed && listed.files) || [];
-			const map = {};
-			for (const full of files) {
-				const base = String(full).split('/').pop();
-				if (!base || !base.endsWith('.json') || base.endsWith('.bak.json') || base === 'index.json') {
-					continue;
-				}
-				try {
-					const raw = JSON.parse(await this.adapter.read(full));
-					if (raw && typeof raw.filePath === 'string' && raw.filePath) {
-						map[raw.filePath] = base;
+		return this._enqueueIndex(async () => {
+			try {
+				const idxPath = this.indexPath();
+				if (await this.adapter.exists(idxPath)) return;
+				if (!this.adapter || typeof this.adapter.list !== 'function') return;
+				const listed = await this.adapter.list(this.reviewDir);
+				const files = (listed && listed.files) || [];
+				const map = this._index ? Object.assign({}, this._index) : {};
+				for (const full of files) {
+					const base = String(full).split('/').pop();
+					if (!base || !base.endsWith('.json') || base.endsWith('.bak.json') || base === 'index.json') {
+						continue;
 					}
-				} catch (e) {
-					/* 跳过损坏文件 */
+					try {
+						const raw = JSON.parse(await this.adapter.read(full));
+						if (raw && typeof raw.filePath === 'string' && raw.filePath && !(raw.filePath in map)) {
+							map[raw.filePath] = base;
+						}
+					} catch (e) {
+						/* 跳过损坏文件 */
+					}
 				}
+				this._index = map;
+				if (Object.keys(map).length) await this.writeIndex(map);
+			} catch (e) {
+				/* 目录尚不存在或不支持 list 时忽略 */
 			}
-			this._index = map;
-			if (Object.keys(map).length) await this.writeIndex(map);
-		} catch (e) {
-			/* 目录尚不存在或不支持 list 时忽略 */
-		}
+		});
 	}
 
 	emptyData(filePath) {
@@ -2655,9 +2757,9 @@ class NrReviewStore {
 	/** 直接写入（不做防抖），空数据则删文件 */
 	async saveNow(filePath) {
 		// 没有成功读过磁盘就绝不写：否则会用内存里的空状态覆盖真实数据
-		if (!this.loaded.has(filePath)) return;
+		if (!this.loaded.has(filePath)) return false;
 		const data = this.cache.get(filePath);
-		if (!data) return;
+		if (!data) return false;
 		data.updatedAt = Date.now();
 		const path = this.pathFor(filePath);
 		try {
@@ -2668,7 +2770,7 @@ class NrReviewStore {
 				// 返回 undefined，loadInto() 访问 data.reviewEnabled 直接抛错
 				this.loaded.delete(filePath);
 				await this.updateIndex(filePath, null);
-				return;
+				return true;
 			}
 			await this.ensureDir();
 			const payload = {
@@ -2684,8 +2786,10 @@ class NrReviewStore {
 			};
 			await this.adapter.write(path, JSON.stringify(payload, null, 2));
 			await this.updateIndex(filePath, `${nrPathHashHex(filePath)}.json`);
+			return true;
 		} catch (e) {
 			console.error(`[${NR_ID}] 写入审阅数据失败`, e);
+			return false;
 		}
 	}
 
@@ -2826,7 +2930,10 @@ class NrReviewStore {
 					const parsed = this.normalize(hit.raw, newPath);
 					this.cache.set(newPath, parsed);
 					this.loaded.add(newPath);
-					await this.saveNow(newPath);
+					const saved = await this.saveNow(newPath);
+					if (!saved) {
+						return;
+					}
 					if (sourceFile !== this.pathFor(newPath)) {
 						await this.adapter.remove(sourceFile);
 					}
@@ -2840,12 +2947,18 @@ class NrReviewStore {
 		}
 		this.cache.delete(oldPath);
 		const wasLoaded = this.loaded.has(oldPath);
+		const wasFailed = this.failed.has(oldPath);
 		this.loaded.delete(oldPath);
 		this.failed.delete(oldPath);
 		data.filePath = newPath;
 		this.cache.set(newPath, data);
-		if (wasLoaded) this.loaded.add(newPath);
-		await this.saveNow(newPath);
+		if (!wasLoaded) {
+			if (wasFailed) this.failed.add(newPath);
+			return;
+		}
+		this.loaded.add(newPath);
+		const saved = await this.saveNow(newPath);
+		if (!saved) return;
 		if (oldPath !== newPath) await this.updateIndex(oldPath, null);
 		for (const candidate of [oldFile, oldLegacyFile]) {
 			if (candidate === this.pathFor(newPath)) continue;
@@ -2904,6 +3017,7 @@ function nrMarkSignature(blockMarks, inlineMarks, flags) {
 				m.resolved ? 1 : 0,
 				m.isOrphaned ? 1 : 0,
 				typeof m.startLine === 'number' ? m.startLine : '',
+				m.textHash || '',
 				m.note || '',
 			].join('\x1f')
 		)
@@ -3219,7 +3333,13 @@ const nrStateField = nrCMState.StateField.define({
 		if (!dirty && value.enabled && tr.selectionSet) {
 			const beforeLine = tr.startState.doc.lineAt(tr.startState.selection.main.head).number;
 			const afterLine = tr.state.doc.lineAt(tr.state.selection.main.head).number;
-			if (beforeLine !== afterLine) dirty = true;
+			if (beforeLine !== afterLine) {
+				const gutter = nrBuildGutterMap(tr.state, value, value.explicitMap, value.effective, value.derived);
+				const decorations = value.dim
+					? nrBuildDecorations(tr.state, value, value.explicitMap, value.effective, value.derived)
+					: value.decorations;
+				return Object.assign({}, value, { gutter, decorations });
+			}
 		}
 
 		// 无关事务（滚动触发的 viewportChanged、纯测量、其他插件的空事务）
@@ -3397,7 +3517,7 @@ function nrIsTouchLike() {
 function nrDerivedColor(statuses) {
 	const list = Array.isArray(statuses) && statuses.length ? statuses : NR_DEFAULT_STATUSES;
 	const done = list.find((s) => s.countsAsDone);
-	return done ? done.color : '#10b981';
+	return done ? done.color : '#4d9a78';
 }
 
 /* --------------------------------------------------------------------------
@@ -4056,6 +4176,26 @@ function nrFindInlineMarkForRange(value, from, to) {
 	return exact || cover;
 }
 
+/** 在覆盖位置 pos 的多条划词标记中选最精确的一条（区间最短优先，等长则带批注优先） */
+function nrFindInlineMarkAtPos(value, pos) {
+	if (!value || !Array.isArray(value.inlineMarks)) return null;
+	let best = null;
+	let bestLen = Infinity;
+	let bestHasComment = false;
+	for (const m of value.inlineMarks) {
+		if (m.isOrphaned || typeof m._from !== 'number' || typeof m._to !== 'number') continue;
+		if (m._from > pos || pos > m._to) continue;
+		const len = m._to - m._from;
+		const hasComment = !!(m.comment && String(m.comment).trim());
+		if (len < bestLen || (len === bestLen && hasComment && !bestHasComment)) {
+			best = m;
+			bestLen = len;
+			bestHasComment = hasComment;
+		}
+	}
+	return best;
+}
+
 /**
  * 批注微章：带文字批注的划词标记在区间末尾插一枚行内上标，
  * 正文里一眼区分「纯高亮 / 待处理批注 / 已解决批注」。
@@ -4169,7 +4309,7 @@ function nrCollectInlineDecorations(state, value) {
 					style: `--nr-inline-color:${c};--nr-inline-soft:${nrRgba(c, 0.22)};--nr-inline-soft-dim:${nrRgba(
 						c,
 						0.09
-					)}`,
+					)};--nr-inline-line-dim:${nrRgba(c, 0.36)}`,
 				},
 			}),
 		});
@@ -4261,9 +4401,7 @@ const nrInlineHoverExtension = nrCMView.hoverTooltip(
 	(view, pos) => {
 		const value = view.state.field(nrStateField, false);
 		if (!value || !value.enabled) return null;
-		const mark = value.inlineMarks.find(
-			(m) => !m.isOrphaned && typeof m._from === 'number' && m._from <= pos && pos <= m._to
-		);
+		const mark = nrFindInlineMarkAtPos(value, pos);
 		if (!mark) return null;
 		const plugin = NR_RUNTIME.plugin;
 		if (!plugin) return null;
@@ -4498,9 +4636,7 @@ const nrInlineTouchPlugin = nrCMView.EditorView.domEventHandlers({
 				nrHideInlineBar();
 				return;
 			}
-			const mark = value.inlineMarks.find(
-				(m) => !m.isOrphaned && typeof m._from === 'number' && m._from <= sel.head && sel.head <= m._to
-			);
+			const mark = nrFindInlineMarkAtPos(value, sel.head);
 			if (!mark) {
 				nrHideInlineBar();
 				return;
@@ -4886,6 +5022,7 @@ function nrOpenCommentPopover(opts) {
 	const area = doc.createElement('textarea');
 	area.className = 'nr-popover-input';
 	area.placeholder = opts.placeholder || nrT('popover.placeholder');
+	area.setAttribute('aria-label', opts.title || nrT('common.note'));
 	area.value = opts.initialText || '';
 	area.spellcheck = false;
 	el.appendChild(area);
@@ -5177,6 +5314,16 @@ function nrOpenMemoPopover(opts) {
 	nrMountIcon(copyBtn, 'clipboard-copy', '');
 	headActions.appendChild(copyBtn);
 
+	const resetPosBtn = doc.createElement('button');
+	resetPosBtn.className = 'nr-popover-x nr-memo-reset-pos-btn';
+	resetPosBtn.type = 'button';
+	const resetPosLabel = nrT('memo.resetPosition');
+	resetPosBtn.title = resetPosLabel;
+	resetPosBtn.setAttribute('aria-label', resetPosLabel);
+	nrMountIcon(resetPosBtn, 'locate-fixed', '');
+	resetPosBtn.style.display = opts.position === 'custom' ? '' : 'none';
+	headActions.appendChild(resetPosBtn);
+
 	const headDivider = doc.createElement('span');
 	headDivider.className = 'nr-popover-head-divider';
 	headDivider.setAttribute('aria-hidden', 'true');
@@ -5209,6 +5356,7 @@ function nrOpenMemoPopover(opts) {
 	const area = doc.createElement('textarea');
 	area.className = 'nr-popover-input nr-memo-input';
 	area.placeholder = nrT('memo.placeholder');
+	area.setAttribute('aria-label', nrT('memo.title'));
 	area.value = typeof opts.initialText === 'string' ? opts.initialText : '';
 	area.spellcheck = false;
 	body.appendChild(area);
@@ -5414,17 +5562,10 @@ function nrOpenMemoPopover(opts) {
 		area.value = '';
 		flushSave();
 		setMode('edit', true);
-		const notice = new Notice(nrT('memo.clearedNotice'), 8000);
-		const noticeEl = notice && (notice.messageEl || notice.noticeEl);
-		if (noticeEl && typeof noticeEl.createSpan === 'function' && typeof noticeEl.createEl === 'function') {
-			noticeEl.textContent = '';
-			const span = noticeEl.createSpan({ text: nrT('memo.clearedNotice') });
-			span.addClass('nr-notice-text');
-			const undoBtn = noticeEl.createEl('button', { text: nrT('notice.undoBtn'), cls: 'nr-notice-undo' });
-			undoBtn.type = 'button';
-			undoBtn.addEventListener('click', (e2) => {
-				e2.preventDefault();
-				if (notice.hide) notice.hide();
+		nrShowActionNotice(
+			nrT('memo.clearedNotice'),
+			nrT('notice.undoBtn'),
+			() => {
 				if (!disposed) {
 					area.value = prevText;
 					syncActionStates();
@@ -5433,8 +5574,9 @@ function nrOpenMemoPopover(opts) {
 					opts.onChange(prevText);
 				}
 				new Notice(nrT('memo.restoredNotice'), 2500);
-			});
-		}
+			},
+			8000
+		);
 	});
 
 	closeBtn.addEventListener('click', (ev) => {
@@ -5472,20 +5614,7 @@ function nrOpenMemoPopover(opts) {
 		return { left: 0, top: 0, right: vw, bottom: vh, width: vw, height: vh };
 	};
 
-	const getBottomSafeInset = (containerRect) => {
-		if (!doc || typeof doc.querySelector !== 'function') return 0;
-		const statusBar = doc.querySelector('.status-bar');
-		if (!statusBar || typeof statusBar.getBoundingClientRect !== 'function') return 0;
-		const sRect = statusBar.getBoundingClientRect();
-		const overlaps =
-			sRect.width > 0 &&
-			sRect.height > 0 &&
-			sRect.left < containerRect.right - 2 &&
-			sRect.right > containerRect.left + 2 &&
-			sRect.top < containerRect.bottom &&
-			sRect.bottom > containerRect.top;
-		return overlaps ? nrClamp(Math.ceil(containerRect.bottom - sRect.top) + 6, 0, 72) : 0;
-	};
+	const getBottomSafeInset = (containerRect) => nrMeasureStatusBarOverlap(doc, containerRect, 72);
 
 	const isHeaderActionTarget = (target) =>
 		!!(target && typeof target.closest === 'function' && target.closest('button, .nr-popover-head-actions'));
@@ -5559,6 +5688,7 @@ function nrOpenMemoPopover(opts) {
 			const spanY = bounds.maxTop - bounds.minTop;
 			const rx = spanX > 0 ? nrClamp((lastLeft - bounds.minLeft) / spanX, 0, 1) : 1;
 			const ry = spanY > 0 ? nrClamp((lastTop - bounds.minTop) / spanY, 0, 1) : 0;
+			resetPosBtn.style.display = '';
 			opts.onMove({ rx, ry });
 		};
 
@@ -5568,17 +5698,28 @@ function nrOpenMemoPopover(opts) {
 		doc.addEventListener('pointercancel', onUp);
 	});
 
-	head.addEventListener('dblclick', (ev) => {
-		if (isHeaderActionTarget(ev.target)) return;
-		ev.preventDefault();
-		ev.stopPropagation();
+	const resetPosition = () => {
 		const r = el.getBoundingClientRect();
 		const curW = r.width || parseInt(el.style.width, 10) || initW;
 		const curH = r.height || parseInt(el.style.height, 10) || initH;
 		const pos = nrComputeMemoCoords(getContainerRect(), win, curW, curH, 'top-right', null, 0);
 		el.style.left = `${pos.left}px`;
 		el.style.top = `${pos.top}px`;
+		resetPosBtn.style.display = 'none';
 		if (opts.onResetPosition) opts.onResetPosition();
+	};
+
+	resetPosBtn.addEventListener('click', (ev) => {
+		ev.preventDefault();
+		ev.stopPropagation();
+		resetPosition();
+	});
+
+	head.addEventListener('dblclick', (ev) => {
+		if (isHeaderActionTarget(ev.target)) return;
+		ev.preventDefault();
+		ev.stopPropagation();
+		resetPosition();
 	});
 
 	// 拖拽调整大小（左侧 / 右侧 / 底部 / 左下角 / 右下角）
@@ -5951,6 +6092,13 @@ function nrEnsureViewShell(plugin, view) {
 			plugin.openNoteMemo(view, target);
 			return;
 		}
+		if (target.classList.contains('nr-card-main')) {
+			const card = target.closest ? target.closest('.nr-card') : null;
+			if (!card) return;
+			ev.preventDefault();
+			plugin.jumpToItem(view, card.getAttribute('data-kind'), card.getAttribute('data-id'));
+			return;
+		}
 		if (!target.classList.contains('nr-card')) return;
 		ev.preventDefault();
 		plugin.jumpToItem(view, target.getAttribute('data-kind'), target.getAttribute('data-id'));
@@ -5982,6 +6130,16 @@ function nrRemoveViewShell(view) {
  * 顶部审阅条
  * -------------------------------------------------------------------------- */
 
+function nrGetTopbarTools(plugin) {
+	const raw =
+		plugin && plugin.settings && plugin.settings.topbarTools && typeof plugin.settings.topbarTools === 'object'
+			? plugin.settings.topbarTools
+			: {};
+	const out = {};
+	for (const t of NR_TOPBAR_TOOLS) out[t.id] = raw[t.id] !== false;
+	return out;
+}
+
 function nrRefreshTopbar(plugin, view, value) {
 	const shell = view.__nrShell;
 	if (!shell) return;
@@ -5997,9 +6155,10 @@ function nrRefreshTopbar(plugin, view, value) {
 		.join(',');
 	const memoText = String(value.noteMemo || '').trim();
 	const memoOpen = nrIsMemoPopoverOpenFor(view.file ? view.file.path : '');
+	const vis = nrGetTopbarTools(plugin);
+	const toolsSig = NR_TOPBAR_TOOLS.map((t) => (vis[t.id] ? '1' : '0')).join('');
 	const sig = [
 		nrGetLocale(),
-		value.rev || 0,
 		value.statusSig || '',
 		progress.total,
 		progress.done,
@@ -6013,6 +6172,7 @@ function nrRefreshTopbar(plugin, view, value) {
 		nrPathHashHex(memoText),
 		memoOpen ? 1 : 0,
 		shell.drawerOpen ? 1 : 0,
+		toolsSig,
 	].join('|');
 	if (shell.topSig === sig) return;
 	shell.topSig = sig;
@@ -6063,7 +6223,13 @@ function nrRefreshTopbar(plugin, view, value) {
 		btn.type = 'button';
 		btn.setAttribute('data-filter', filter);
 		btn.setAttribute('aria-label', nrT('topbar.chipAria', { label, count }));
-		if (color) btn.style.setProperty('--nr-chip-color', color);
+		if (color) {
+			btn.style.setProperty('--nr-chip-color', color);
+			const dot = doc.createElement('span');
+			dot.className = 'nr-chip-dot';
+			dot.setAttribute('aria-hidden', 'true');
+			btn.appendChild(dot);
+		}
 		const name = doc.createElement('span');
 		name.className = 'nr-chip-label';
 		name.textContent = label;
@@ -6087,67 +6253,88 @@ function nrRefreshTopbar(plugin, view, value) {
 
 	const tools = doc.createElement('div');
 	tools.className = 'nr-topbar-tools';
+	let normalToolCount = 0;
 
-	const dimBtn = nrIconButton(doc, 'eye', value.dim ? nrT('topbar.dimOff') : nrT('topbar.dimOn'), 'nr-tool');
-	dimBtn.setAttribute('data-act', 'dim');
-	dimBtn.setAttribute('aria-pressed', value.dim ? 'true' : 'false');
-	if (value.dim) dimBtn.classList.add('is-active');
-	tools.appendChild(dimBtn);
-
-	const autoBtn = nrIconButton(
-		doc,
-		'book-open-check',
-		value.autoMark ? nrT('topbar.autoOff') : nrT('topbar.autoOn'),
-		'nr-tool'
-	);
-	autoBtn.setAttribute('data-act', 'auto');
-	autoBtn.setAttribute('aria-pressed', value.autoMark ? 'true' : 'false');
-	if (value.autoMark) autoBtn.classList.add('is-active');
-	tools.appendChild(autoBtn);
-
-	const doneLabel = plugin.doneStatusLabel();
-	const restBtn = nrIconButton(
-		doc,
-		'check-check',
-		progress.unmarked > 0 ? nrT('topbar.markRest', { done: doneLabel }) : nrT('topbar.markRestEmpty'),
-		'nr-tool'
-	);
-	restBtn.setAttribute('data-act', 'markrest');
-	if (progress.unmarked === 0) {
-		restBtn.classList.add('is-zero');
-		restBtn.disabled = true;
+	if (vis.dim) {
+		const dimBtn = nrIconButton(doc, 'eye', value.dim ? nrT('topbar.dimOff') : nrT('topbar.dimOn'), 'nr-tool');
+		dimBtn.setAttribute('data-act', 'dim');
+		dimBtn.setAttribute('aria-pressed', value.dim ? 'true' : 'false');
+		if (value.dim) dimBtn.classList.add('is-active');
+		tools.appendChild(dimBtn);
+		normalToolCount += 1;
 	}
-	tools.appendChild(restBtn);
 
-	const memoBtn = nrIconButton(
-		doc,
-		'notebook-pen',
-		memoText ? nrT('topbar.memoHasData') : nrT('topbar.memo'),
-		'nr-tool'
-	);
-	memoBtn.setAttribute('data-act', 'memo');
-	memoBtn.setAttribute('aria-haspopup', 'dialog');
-	memoBtn.setAttribute('aria-expanded', memoOpen ? 'true' : 'false');
-	if (memoOpen) memoBtn.classList.add('is-active');
-	if (memoText) memoBtn.classList.add('nr-has-data');
-	tools.appendChild(memoBtn);
+	if (vis.auto) {
+		const autoBtn = nrIconButton(
+			doc,
+			'book-open-check',
+			value.autoMark ? nrT('topbar.autoOff') : nrT('topbar.autoOn'),
+			'nr-tool'
+		);
+		autoBtn.setAttribute('data-act', 'auto');
+		autoBtn.setAttribute('aria-pressed', value.autoMark ? 'true' : 'false');
+		if (value.autoMark) autoBtn.classList.add('is-active');
+		tools.appendChild(autoBtn);
+		normalToolCount += 1;
+	}
 
-	const drawerBtn = nrIconButton(doc, 'panel-right', nrT('topbar.drawer'), 'nr-tool');
-	drawerBtn.setAttribute('data-act', 'drawer');
-	drawerBtn.setAttribute('aria-expanded', shell.drawerOpen ? 'true' : 'false');
-	if (shell.drawerOpen) drawerBtn.classList.add('is-active');
-	tools.appendChild(drawerBtn);
+	if (vis.markrest) {
+		const doneLabel = plugin.doneStatusLabel();
+		const restBtn = nrIconButton(
+			doc,
+			'check-check',
+			progress.unmarked > 0 ? nrT('topbar.markRest', { done: doneLabel }) : nrT('topbar.markRestEmpty'),
+			'nr-tool'
+		);
+		restBtn.setAttribute('data-act', 'markrest');
+		if (progress.unmarked === 0) {
+			restBtn.classList.add('is-zero');
+			restBtn.disabled = true;
+		}
+		tools.appendChild(restBtn);
+		normalToolCount += 1;
+	}
 
-	const clearDivider = doc.createElement('span');
-	clearDivider.className = 'nr-topbar-divider';
-	clearDivider.setAttribute('aria-hidden', 'true');
-	tools.appendChild(clearDivider);
+	if (vis.memo) {
+		const memoBtn = nrIconButton(
+			doc,
+			'notebook-pen',
+			memoText ? nrT('topbar.memoHasData') : nrT('topbar.memo'),
+			'nr-tool'
+		);
+		memoBtn.setAttribute('data-act', 'memo');
+		memoBtn.setAttribute('aria-haspopup', 'dialog');
+		memoBtn.setAttribute('aria-expanded', memoOpen ? 'true' : 'false');
+		if (memoOpen) memoBtn.classList.add('is-active');
+		if (memoText) memoBtn.classList.add('nr-has-data');
+		tools.appendChild(memoBtn);
+		normalToolCount += 1;
+	}
 
-	const clearBtn = nrIconButton(doc, 'trash-2', nrT('topbar.clear'), 'nr-tool nr-tool--danger');
-	clearBtn.setAttribute('data-act', 'clear');
-	tools.appendChild(clearBtn);
+	if (vis.drawer) {
+		const drawerBtn = nrIconButton(doc, 'panel-right', nrT('topbar.drawer'), 'nr-tool');
+		drawerBtn.setAttribute('data-act', 'drawer');
+		drawerBtn.setAttribute('aria-expanded', shell.drawerOpen ? 'true' : 'false');
+		if (shell.drawerOpen) drawerBtn.classList.add('is-active');
+		tools.appendChild(drawerBtn);
+		normalToolCount += 1;
+	}
 
-	bar.appendChild(tools);
+	if (vis.clear) {
+		if (normalToolCount > 0) {
+			const clearDivider = doc.createElement('span');
+			clearDivider.className = 'nr-topbar-divider';
+			clearDivider.setAttribute('aria-hidden', 'true');
+			tools.appendChild(clearDivider);
+		}
+		const clearBtn = nrIconButton(doc, 'trash-2', nrT('topbar.clear'), 'nr-tool nr-tool--danger');
+		clearBtn.setAttribute('data-act', 'clear');
+		tools.appendChild(clearBtn);
+	}
+
+	if (normalToolCount > 0 || vis.clear) {
+		bar.appendChild(tools);
+	}
 	const win = nrGetDomEnv(bar).win;
 	if (win && typeof win.requestAnimationFrame === 'function') {
 		win.requestAnimationFrame(() => nrSyncTopbarOverflow(bar));
@@ -6171,31 +6358,11 @@ function nrSyncDrawerBottomInset(shell) {
 	}
 	const env = nrGetDomEnv(shell.drawer);
 	const doc = env && env.doc;
-	if (!doc || typeof doc.querySelector !== 'function') {
+	if (!doc || typeof shell.drawer.getBoundingClientRect !== 'function') {
 		shell.drawer.style.setProperty('--nr-drawer-bottom-inset', '0px');
 		return 0;
 	}
-	const statusBar = doc.querySelector('.status-bar');
-	if (
-		!statusBar ||
-		typeof statusBar.getBoundingClientRect !== 'function' ||
-		typeof shell.drawer.getBoundingClientRect !== 'function'
-	) {
-		shell.drawer.style.setProperty('--nr-drawer-bottom-inset', '0px');
-		return 0;
-	}
-	const sRect = statusBar.getBoundingClientRect();
-	const dRect = shell.drawer.getBoundingClientRect();
-	const overlaps =
-		sRect.width > 0 &&
-		sRect.height > 0 &&
-		dRect.width > 0 &&
-		dRect.height > 0 &&
-		sRect.left < dRect.right - 2 &&
-		sRect.right > dRect.left + 2 &&
-		sRect.top < dRect.bottom &&
-		sRect.bottom > dRect.top;
-	const inset = overlaps ? nrClamp(Math.ceil(dRect.bottom - sRect.top) + 6, 0, 72) : 0;
+	const inset = nrMeasureStatusBarOverlap(doc, shell.drawer.getBoundingClientRect(), 72);
 	shell.drawer.style.setProperty('--nr-drawer-bottom-inset', `${inset}px`);
 	return inset;
 }
@@ -6237,21 +6404,24 @@ function nrToggleDrawer(plugin, view, force) {
 /** 汇总待处理项（只取「最外层」未处理节点，避免父项已列又列满屏子项） */
 function nrCollectTodoItems(value) {
 	const items = [];
-	const listed = new Set();
+	const listed = new Map();
+
+	const hasOpenNote = (i) => {
+		const mark = value.explicitMap.get(i);
+		return !!(mark && String(mark.note || '').trim() && !mark.resolved);
+	};
 
 	const isActionable = (i) => {
 		const eff = value.effective[i];
-		const mark = value.explicitMap.get(i);
 		if (eff.statusId && !nrIsDoneStatus(value.statuses, eff.statusId)) return true;
-		if (mark && mark.note && !mark.resolved) return true;
-		return false;
+		return hasOpenNote(i);
 	};
 
-	const hasListedAncestor = (i) => {
+	const hasSameStatusAncestor = (i, statusId) => {
 		let p = value.nodes[i].parentIndex;
 		let guard = 0;
 		while (p !== null && p !== undefined && guard++ < 5000) {
-			if (listed.has(p)) return true;
+			if (listed.has(p) && listed.get(p) === statusId) return true;
 			p = value.nodes[p].parentIndex;
 		}
 		return false;
@@ -6259,8 +6429,10 @@ function nrCollectTodoItems(value) {
 
 	for (let i = 0; i < value.nodes.length; i++) {
 		if (!isActionable(i)) continue;
-		if (hasListedAncestor(i)) continue;
-		listed.add(i);
+		const eff = value.effective[i];
+		const statusId = eff && eff.statusId ? eff.statusId : '';
+		if (!hasOpenNote(i) && hasSameStatusAncestor(i, statusId)) continue;
+		listed.set(i, statusId);
 		items.push({ kind: 'block', id: null, nodeIndex: i, startLine: value.nodes[i].startLine });
 	}
 
@@ -6332,8 +6504,7 @@ function nrCardFor(plugin, view, value, item) {
 	const { doc } = nrGetDomEnv(shell.drawer);
 	const card = doc.createElement('div');
 	card.className = 'nr-card';
-	card.setAttribute('tabindex', '0');
-	card.setAttribute('role', 'button');
+	card.setAttribute('role', 'article');
 	card.setAttribute('data-kind', item.kind === 'orphan-block' ? 'block' : item.kind === 'orphan-inline' ? 'inline' : item.kind);
 
 	let node = null;
@@ -6354,6 +6525,11 @@ function nrCardFor(plugin, view, value, item) {
 	}
 	if (item.kind === 'orphan-inline') card.classList.add('is-orphan');
 
+	const main = doc.createElement('div');
+	main.className = 'nr-card-main';
+	main.setAttribute('role', 'button');
+	main.setAttribute('tabindex', '0');
+
 	const head = doc.createElement('div');
 	head.className = 'nr-card-head';
 	const path = doc.createElement('span');
@@ -6366,7 +6542,7 @@ function nrCardFor(plugin, view, value, item) {
 	lineTag.className = 'nr-card-line';
 	lineTag.textContent = node ? `L${node.startLine + 1}` : mark ? `L${(mark.startLine || 0) + 1}` : `L${(inline && inline.startLine ? inline.startLine : 0) + 1}`;
 	head.appendChild(lineTag);
-	card.appendChild(head);
+	main.appendChild(head);
 
 	const badgeRow = doc.createElement('div');
 	badgeRow.className = 'nr-card-badges';
@@ -6426,22 +6602,29 @@ function nrCardFor(plugin, view, value, item) {
 		orphan.title = nrT('drawer.orphanTip');
 		badgeRow.appendChild(orphan);
 	}
-	if (badgeRow.childNodes.length) card.appendChild(badgeRow);
+	if (badgeRow.childNodes.length) main.appendChild(badgeRow);
 
 	const excerpt = doc.createElement('div');
 	excerpt.className = 'nr-card-excerpt';
-	if (node) excerpt.textContent = nrTruncate(node.rawHeadLine.replace(/^\s*[-*+]\s+/, ''), 160);
-	else if (inline) excerpt.textContent = `「${nrTruncate(inline.selectedText, 120)}」`;
-	else if (mark) excerpt.textContent = nrTruncate(mark.fingerprint || mark.note || '', 160);
-	card.appendChild(excerpt);
+	const excerptText = node
+		? nrTruncate(node.rawHeadLine.replace(/^\s*[-*+]\s+/, ''), 160)
+		: inline
+		? `「${nrTruncate(inline.selectedText, 120)}」`
+		: mark
+		? nrTruncate(mark.fingerprint || mark.note || '', 160)
+		: '';
+	excerpt.textContent = excerptText;
+	main.appendChild(excerpt);
+	main.setAttribute('aria-label', `${lineTag.textContent} ${excerptText}`.trim());
 
 	const noteText = inline ? inline.comment : mark ? mark.note : '';
 	if (noteText) {
 		const noteEl = doc.createElement('div');
 		noteEl.className = 'nr-card-note';
-		card.appendChild(noteEl);
+		main.appendChild(noteEl);
 		nrRenderMarkdown(plugin, noteEl, noteText, plugin.currentSourcePath(view), shell.renderComp);
 	}
+	card.appendChild(main);
 
 	const actions = doc.createElement('div');
 	actions.className = 'nr-card-actions';
@@ -6496,15 +6679,16 @@ function nrRefreshDrawer(plugin, view) {
 	const memoText = String(value.noteMemo || '').trim();
 	const hasMemo = !!memoText;
 	const exportCfg = nrGetExportOptions(plugin);
-	// rev 覆盖 resolved / statusId / note / comment / styles / color 等一切变更，
-	// 彻底杜绝「状态变了但签名没变 → DOM 早退不重绘」的假死。
+	// 用内容签名（含状态配置 + 全部标记属性）代替自增 rev：
+	// 在无关段落打字时不再销毁并重绘抽屉 DOM 与 Markdown 预览。
 	const exportSig = [
 		exportCfg.includeMemo ? 1 : 0,
 		exportCfg.includeComments ? 1 : 0,
 		exportCfg.includeAiPrompt ? 1 : 0,
 		(exportCfg.includeStatusIds || []).slice().sort().join(','),
 	].join(':');
-	const sig = `${nrGetLocale()}|${shell.tab}|${value.rev || 0}|${items.length}|${nrPathHashHex(memoText)}|${exportSig}`;
+	const markSig = nrMarkSignature(value.marks, value.inlineMarks);
+	const sig = `${nrGetLocale()}|${shell.tab}|${value.statusSig || ''}|${markSig}|${items.length}|${nrPathHashHex(memoText)}|${exportSig}`;
 	if (shell.drawerSig === sig) return;
 	shell.drawerSig = sig;
 
@@ -6739,7 +6923,7 @@ function nrRefreshViewShell(plugin, view) {
 
 	shell.contentEl.classList.toggle('nr-shell-on', enabled);
 	if (!enabled) {
-		if (view.file && nrIsMemoPopoverOpenFor(view.file.path)) nrCloseActivePopover();
+		if (!nrViewIsSource(view) && view.file && nrIsMemoPopoverOpenFor(view.file.path)) nrCloseActivePopover();
 		if (nrIsExportPopoverOpenFor(view)) nrCloseExportPopover();
 		shell.contentEl.classList.remove('nr-drawer-open');
 		shell.topSig = '';
@@ -6962,11 +7146,14 @@ function nrGetExportOptions(plugin, opts) {
 			: s.aiExport && typeof s.aiExport === 'object'
 			? s.aiExport
 			: {};
+	const statuses =
+		Array.isArray(s.statuses) && s.statuses.length ? s.statuses : NR_DEFAULT_STATUSES;
+	const validStatusIds = new Set(statuses.map((st) => st && st.id).filter(Boolean));
 	const cfg = {
 		includeMemo: raw.includeMemo !== false,
 		includeComments: raw.includeComments !== false,
 		includeStatusIds: Array.isArray(raw.includeStatusIds)
-			? raw.includeStatusIds.filter((x) => typeof x === 'string' && x)
+			? raw.includeStatusIds.filter((x) => typeof x === 'string' && x && validStatusIds.has(x))
 			: [],
 		includeAiPrompt: raw.includeAiPrompt !== false,
 	};
@@ -7050,6 +7237,7 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 	const el = doc.createElement('div');
 	el.className = 'nr-popover nr-export-popover';
 	el.setAttribute('role', 'dialog');
+	el.setAttribute('aria-modal', 'true');
 	const titleId = nrUid('nr_exp_title');
 	el.setAttribute('aria-labelledby', titleId);
 
@@ -7062,11 +7250,13 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 	head.appendChild(title);
 
 	let unbind = null;
+	let unbindFocusTrap = null;
 	let disposed = false;
 	const close = (restoreFocus) => {
 		if (disposed) return;
 		disposed = true;
 		if (unbind) unbind();
+		if (unbindFocusTrap) unbindFocusTrap();
 		if (el.parentNode) el.parentNode.removeChild(el);
 		if (nrActiveExportPopover && nrActiveExportPopover.el === el) nrActiveExportPopover = null;
 		nrSyncExportBtnState(plugin, view);
@@ -7205,6 +7395,7 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 		close();
 		const setting = plugin && plugin.app && plugin.app.setting;
 		if (setting && typeof setting.open === 'function') {
+			plugin._focusAiPromptOnOpen = true;
 			setting.open();
 			const tabId = (plugin.manifest && plugin.manifest.id) || NR_ID;
 			if (typeof setting.openTabById === 'function') setting.openTabById(tabId);
@@ -7269,6 +7460,7 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 		doc.removeEventListener('pointerdown', onOutsidePointerDown, true);
 		doc.removeEventListener('keydown', onDismissKeyDown, true);
 	};
+	unbindFocusTrap = nrBindFocusTrap(el);
 	nrActiveExportPopover = { el, view, close };
 	nrSyncExportBtnState(plugin, view);
 	if (firstInput && typeof firstInput.focus === 'function') {
@@ -7414,7 +7606,7 @@ function nrBuildPendingMarkdown(plugin, view, value, opts) {
 			lines.push(
 				`- **L${node.startLine + 1}** ${status ? `[${status.label}]` : nrT('export.unmarkedTag')} ${nrTruncate(node.rawHeadLine.trim(), 120)}`
 			);
-			if (cfg.includeComments && mark && mark.note) {
+			if (cfg.includeComments && mark && mark.note && !mark.resolved) {
 				lines.push(`  > ${node.rawHeadLine.trim()}`);
 				for (const line of String(mark.note).split('\n')) lines.push(`  ${line}`);
 			}
@@ -7487,12 +7679,14 @@ class NrSettingsTab extends PluginSettingTab {
 		const { containerEl } = this;
 		containerEl.empty();
 		containerEl.addClass('nr-settings');
+		const doc = containerEl.ownerDocument || document;
 
 		containerEl.createEl('p', {
 			cls: 'nr-settings-desc',
 			text: nrT('settings.intro'),
 		});
 
+		// 1. 常规与状态类别
 		new Setting(containerEl).setName(nrT('settings.headingGeneral')).setHeading();
 
 		new Setting(containerEl)
@@ -7518,99 +7712,34 @@ class NrSettingsTab extends PluginSettingTab {
 
 		this.renderStatuses(containerEl);
 
-		new Setting(containerEl).setName(nrT('settings.headingAppearance')).setHeading();
+		// 2. 顶栏与面板
+		new Setting(containerEl).setName(nrT('settings.headingToolbar')).setHeading();
 
 		new Setting(containerEl)
-			.setName(nrT('settings.gutterAlignName'))
-			.setDesc(nrT('settings.gutterAlignDesc'))
-			.addDropdown((dropdown) =>
-				dropdown
-					.addOption('top', nrT('settings.gutterAlignTop'))
-					.addOption('center', nrT('settings.gutterAlignCenter'))
-					.setValue(this.plugin.settings.gutterAlign === 'center' ? 'center' : 'top')
-					.onChange(async (value) => {
-						this.plugin.settings.gutterAlign = value === 'center' ? 'center' : 'top';
-						await this.plugin.saveSettings();
-						this.plugin.refreshAllViews();
-					})
-			);
+			.setName(nrT('settings.topbarToolsName'))
+			.setDesc(nrT('settings.topbarToolsDesc'));
 
-		let gapSetting = null;
-
-		new Setting(containerEl)
-			.setName(nrT('settings.gutterPosName'))
-			.setDesc(nrT('settings.gutterPosDesc'))
-			.addDropdown((dropdown) =>
-				dropdown
-					.addOption('left-of-numbers', nrT('settings.gutterPosLeft'))
-					.addOption('right-of-numbers', nrT('settings.gutterPosRight'))
-					.addOption('hide-numbers', nrT('settings.gutterPosHide'))
-					.setValue(this.plugin.settings.gutterPosition || 'left-of-numbers')
-					.onChange(async (value) => {
-						this.plugin.settings.gutterPosition = value;
-						await this.plugin.saveSettings();
-						this.plugin.refreshAllViews();
-						if (gapSetting) gapSetting.setDesc(this.gutterGapDesc());
-					})
-			);
-
-		gapSetting = new Setting(containerEl)
-			.setName(nrT('settings.gutterGapName'))
-			.setDesc(this.gutterGapDesc())
-			.addSlider((slider) =>
-				slider
-					.setLimits(0, 24, 2)
-					.setValue(this.plugin.settings.gutterGap == null ? 4 : this.plugin.settings.gutterGap)
-					.setDynamicTooltip()
-					.onChange(async (value) => {
-						this.plugin.settings.gutterGap = value;
-						await this.plugin.saveSettings();
-						this.plugin.refreshAllViews();
-					})
-			);
-
-		new Setting(containerEl)
-			.setName(nrT('settings.drawerWidthName'))
-			.setDesc(nrT('settings.drawerWidthDesc'))
-			.addSlider((slider) =>
-				slider
-					.setLimits(180, 520, 10)
-					.setValue(this.plugin.settings.drawerWidth || 250)
-					.setDynamicTooltip()
-					.onChange(async (value) => {
-						this.plugin.settings.drawerWidth = value;
-						await this.plugin.saveSettings();
-						this.plugin.refreshAllViews();
-					})
-			);
-
-		new Setting(containerEl)
-			.setName(nrT('settings.memoWidthName'))
-			.setDesc(nrT('settings.memoWidthDesc'))
-			.addSlider((slider) =>
-				slider
-					.setLimits(280, 720, 20)
-					.setValue(this.plugin.settings.memoWidth || 420)
-					.setDynamicTooltip()
-					.onChange(async (value) => {
-						this.plugin.settings.memoWidth = value;
-						await this.plugin.saveSettings();
-					})
-			);
-
-		new Setting(containerEl)
-			.setName(nrT('settings.memoHeightName'))
-			.setDesc(nrT('settings.memoHeightDesc'))
-			.addSlider((slider) =>
-				slider
-					.setLimits(180, 640, 20)
-					.setValue(this.plugin.settings.memoHeight || 280)
-					.setDynamicTooltip()
-					.onChange(async (value) => {
-						this.plugin.settings.memoHeight = value;
-						await this.plugin.saveSettings();
-					})
-			);
+		if (!this.plugin.settings.topbarTools || typeof this.plugin.settings.topbarTools !== 'object') {
+			this.plugin.settings.topbarTools = nrGetTopbarTools(this.plugin);
+		}
+		const toolsGrid = containerEl.createDiv({ cls: 'nr-settings-tools-grid' });
+		for (const tool of NR_TOPBAR_TOOLS) {
+			const enabled = this.plugin.settings.topbarTools[tool.id] !== false;
+			const chip = toolsGrid.createEl('label', {
+				cls: `nr-settings-tool-chip${enabled ? ' is-checked' : ''}`,
+			});
+			const input = chip.createEl('input', { type: 'checkbox' });
+			input.checked = enabled;
+			const ico = chip.createSpan({ cls: 'nr-settings-tool-ico' });
+			nrMountIcon(ico, tool.icon, '');
+			chip.createSpan({ cls: 'nr-settings-tool-label', text: nrT(tool.i18nKey) });
+			input.addEventListener('change', async () => {
+				this.plugin.settings.topbarTools[tool.id] = input.checked;
+				chip.classList.toggle('is-checked', input.checked);
+				await this.plugin.saveSettings();
+				this.plugin.refreshAllViews();
+			});
+		}
 
 		new Setting(containerEl)
 			.setName(nrT('settings.memoPosName'))
@@ -7630,11 +7759,69 @@ class NrSettingsTab extends PluginSettingTab {
 				});
 			});
 
-		new Setting(containerEl).setName(nrT('settings.headingBehavior')).setHeading();
+		const sizesDetails = containerEl.createEl('details', { cls: 'nr-settings-sizes' });
+		sizesDetails.createEl('summary', {
+			cls: 'nr-settings-sizes-summary',
+			text: nrT('settings.panelSizesSummary'),
+		});
+		const sizesBody = sizesDetails.createDiv({ cls: 'nr-settings-sizes-body' });
+		sizesBody.createEl('p', {
+			cls: 'nr-settings-desc',
+			text: nrT('settings.panelSizesHint'),
+		});
+
+		new Setting(sizesBody)
+			.setName(nrT('settings.drawerWidthName'))
+			.setDesc(nrT('settings.drawerWidthDesc'))
+			.addSlider((slider) =>
+				slider
+					.setLimits(180, 520, 10)
+					.setValue(this.plugin.settings.drawerWidth || 250)
+					.setDynamicTooltip()
+					.onChange(async (value) => {
+						this.plugin.settings.drawerWidth = value;
+						await this.plugin.saveSettings();
+						this.plugin.refreshAllViews();
+					})
+			);
+
+		new Setting(sizesBody)
+			.setName(nrT('settings.memoWidthName'))
+			.setDesc(nrT('settings.memoWidthDesc'))
+			.addSlider((slider) =>
+				slider
+					.setLimits(280, 720, 20)
+					.setValue(this.plugin.settings.memoWidth || 420)
+					.setDynamicTooltip()
+					.onChange(async (value) => {
+						this.plugin.settings.memoWidth = value;
+						await this.plugin.saveSettings();
+					})
+			);
+
+		new Setting(sizesBody)
+			.setName(nrT('settings.memoHeightName'))
+			.setDesc(nrT('settings.memoHeightDesc'))
+			.addSlider((slider) =>
+				slider
+					.setLimits(180, 640, 20)
+					.setValue(this.plugin.settings.memoHeight || 280)
+					.setDynamicTooltip()
+					.onChange(async (value) => {
+						this.plugin.settings.memoHeight = value;
+						await this.plugin.saveSettings();
+					})
+			);
+
+		// 3. 页边与审阅体验
+		new Setting(containerEl).setName(nrT('settings.headingReview')).setHeading();
+
+		const targetIssue = nrStatusById(this.plugin.settings.statuses, this.plugin.issueStatusId());
+		const issueLabel = targetIssue && targetIssue.label ? targetIssue.label : nrT('status.issue');
 
 		new Setting(containerEl)
-			.setName(nrT('settings.autoIssueName'))
-			.setDesc(nrT('settings.autoIssueDesc'))
+			.setName(nrT('settings.autoIssueName', { label: issueLabel }))
+			.setDesc(nrT('settings.autoIssueDesc', { label: issueLabel }))
 			.addToggle((toggle) =>
 				toggle.setValue(this.plugin.settings.autoIssueOnNote !== false).onChange(async (value) => {
 					this.plugin.settings.autoIssueOnNote = value;
@@ -7647,25 +7834,83 @@ class NrSettingsTab extends PluginSettingTab {
 			.setDesc(nrT('settings.dimOpacityDesc'))
 			.addSlider((slider) =>
 				slider
-					.setLimits(0.1, 1, 0.05)
-					.setValue(this.plugin.settings.dimOpacity == null ? 0.6 : this.plugin.settings.dimOpacity)
+					.setLimits(10, 100, 5)
+					.setValue(
+						Math.round((this.plugin.settings.dimOpacity == null ? 0.6 : this.plugin.settings.dimOpacity) * 100)
+					)
 					.setDynamicTooltip()
 					.onChange(async (value) => {
-						this.plugin.settings.dimOpacity = value;
+						this.plugin.settings.dimOpacity = Math.round(value) / 100;
 						await this.plugin.saveSettings();
 						this.plugin.refreshAllViews();
 					})
 			);
 
 		new Setting(containerEl)
-			.setName(nrT('settings.preserveScrollName'))
-			.setDesc(nrT('settings.preserveScrollDesc'))
-			.addToggle((toggle) =>
-				toggle
-					.setValue(this.plugin.settings.preserveScrollOnExternalEdit !== false)
+			.setName(nrT('settings.gutterAlignName'))
+			.setDesc(nrT('settings.gutterAlignDesc'))
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOption('top', nrT('settings.gutterAlignTop'))
+					.addOption('center', nrT('settings.gutterAlignCenter'))
+					.setValue(this.plugin.settings.gutterAlign === 'center' ? 'center' : 'top')
 					.onChange(async (value) => {
-						this.plugin.settings.preserveScrollOnExternalEdit = value;
+						this.plugin.settings.gutterAlign = value === 'center' ? 'center' : 'top';
 						await this.plugin.saveSettings();
+						this.plugin.refreshAllViews();
+					})
+			);
+
+		let gapSetting = null;
+		const lineNumbersOn = this.plugin.nativeLineNumbersOn();
+
+		const posSetting = new Setting(containerEl)
+			.setName(nrT('settings.gutterPosName'))
+			.setDesc(lineNumbersOn ? nrT('settings.gutterPosDesc') : nrT('settings.gutterPosDescDisabled'))
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOption('left-of-numbers', nrT('settings.gutterPosLeft'))
+					.addOption('right-of-numbers', nrT('settings.gutterPosRight'))
+					.addOption('hide-numbers', nrT('settings.gutterPosHide'))
+					.setValue(this.plugin.settings.gutterPosition || 'left-of-numbers')
+					.onChange(async (value) => {
+						this.plugin.settings.gutterPosition = value;
+						await this.plugin.saveSettings();
+						this.plugin.refreshAllViews();
+						if (gapSetting) gapSetting.setDesc(this.gutterGapDesc());
+					})
+			);
+		if (!lineNumbersOn && posSetting.settingEl && posSetting.settingEl.classList) {
+			posSetting.settingEl.classList.add('nr-setting-muted');
+		}
+
+		gapSetting = new Setting(containerEl)
+			.setName(nrT('settings.gutterGapName'))
+			.setDesc(this.gutterGapDesc())
+			.addSlider((slider) =>
+				slider
+					.setLimits(0, 24, 2)
+					.setValue(this.plugin.settings.gutterGap == null ? 4 : this.plugin.settings.gutterGap)
+					.setDynamicTooltip()
+					.onChange(async (value) => {
+						this.plugin.settings.gutterGap = value;
+						await this.plugin.saveSettings();
+						this.plugin.refreshAllViews();
+					})
+			);
+
+		new Setting(containerEl)
+			.setName(nrT('settings.barGapName'))
+			.setDesc(nrT('settings.barGapDesc'))
+			.addSlider((slider) =>
+				slider
+					.setLimits(0, 24, 2)
+					.setValue(this.plugin.settings.barGap == null ? 4 : this.plugin.settings.barGap)
+					.setDynamicTooltip()
+					.onChange(async (value) => {
+						this.plugin.settings.barGap = value;
+						await this.plugin.saveSettings();
+						this.plugin.refreshAllViews();
 					})
 			);
 
@@ -7683,23 +7928,20 @@ class NrSettingsTab extends PluginSettingTab {
 					})
 			);
 
-		new Setting(containerEl).setName(nrT('settings.headingData')).setHeading();
-		const dataBox = containerEl.createDiv({ cls: 'nr-settings-data' });
-		dataBox.createEl('code', { text: `${this.plugin.store.reviewDir}/` });
-		const countEl = dataBox.createEl('span', {
-			cls: 'nr-settings-data-count',
-			text: nrT('settings.dataCounting'),
-		});
-		this.plugin.countReviewFiles().then((n) => {
-			countEl.textContent = nrT('settings.dataCount', { count: n });
-		});
-		dataBox.createEl('p', {
-			cls: 'nr-settings-desc',
-			text: nrT('settings.dataDesc'),
-		});
+		new Setting(containerEl)
+			.setName(nrT('settings.preserveScrollName'))
+			.setDesc(nrT('settings.preserveScrollDesc'))
+			.addToggle((toggle) =>
+				toggle
+					.setValue(this.plugin.settings.preserveScrollOnExternalEdit !== false)
+					.onChange(async (value) => {
+						this.plugin.settings.preserveScrollOnExternalEdit = value;
+						await this.plugin.saveSettings();
+					})
+			);
 
+		// 4. AI 协作与复制导出
 		new Setting(containerEl).setName(nrT('settings.headingAi')).setHeading();
-		const doc = containerEl.ownerDocument || document;
 		const promptSetting = new Setting(containerEl)
 			.setName(nrT('settings.aiPromptName'))
 			.setDesc(nrT('settings.aiPromptDesc'));
@@ -7707,6 +7949,7 @@ class NrSettingsTab extends PluginSettingTab {
 		const promptArea = promptWrap.createEl('textarea', { cls: 'nr-settings-textarea' });
 		promptArea.rows = 4;
 		promptArea.spellcheck = false;
+		promptArea.setAttribute('aria-label', nrT('settings.aiPromptName'));
 		const defaultPrompt = nrT('export.aiIntro');
 		promptArea.value =
 			typeof this.plugin.settings.aiPromptTemplate === 'string' && this.plugin.settings.aiPromptTemplate.trim()
@@ -7746,16 +7989,58 @@ class NrSettingsTab extends PluginSettingTab {
 		});
 		agentSetting.controlEl.appendChild(copyAiBtn);
 
-		new Setting(containerEl).setName(nrT('settings.headingHotkeys')).setHeading();
-		const help = containerEl.createDiv({ cls: 'nr-settings-keys' });
-		help.createEl('p', {
-			cls: 'nr-settings-desc',
-			text: nrT('settings.hotkeysDesc'),
-		});
-		const cmdList = help.createDiv({ cls: 'nr-settings-cmd-list' });
-		for (const key of ['settings.cmdHint1', 'settings.cmdHint2', 'settings.cmdHint3', 'settings.cmdHint4']) {
-			cmdList.createEl('div', { cls: 'nr-settings-cmd', text: nrT(key) });
+		if (this.plugin._focusAiPromptOnOpen) {
+			this.plugin._focusAiPromptOnOpen = false;
+			const win = nrGetDomEnv(containerEl).win;
+			const focusPrompt = () => {
+				try {
+					if (promptSetting.settingEl && typeof promptSetting.settingEl.scrollIntoView === 'function') {
+						promptSetting.settingEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
+					}
+					if (typeof promptArea.focus === 'function') promptArea.focus();
+				} catch (e) {
+					/* 忽略 */
+				}
+			};
+			if (win && typeof win.requestAnimationFrame === 'function') win.requestAnimationFrame(focusPrompt);
+			else focusPrompt();
 		}
+
+		// 5. 存储与快捷键
+		new Setting(containerEl).setName(nrT('settings.headingStorage')).setHeading();
+		const dataBox = containerEl.createDiv({ cls: 'nr-settings-data' });
+		dataBox.createEl('code', { text: `${this.plugin.store.reviewDir}/` });
+		const countEl = dataBox.createEl('span', {
+			cls: 'nr-settings-data-count',
+			text: nrT('settings.dataCounting'),
+		});
+		this.plugin.countReviewFiles().then((n) => {
+			countEl.textContent = nrT('settings.dataCount', { count: n });
+		});
+		dataBox.createEl('p', {
+			cls: 'nr-settings-desc',
+			text: nrT('settings.dataDesc'),
+		});
+
+		const hotkeySetting = new Setting(containerEl)
+			.setName(nrT('settings.headingHotkeys'))
+			.setDesc(nrT('settings.hotkeysDesc'));
+		const openHotkeysBtn = nrMakeIconLabelBtn(doc, 'keyboard', nrT('settings.openHotkeysBtn'), 'nr-btn nr-btn--ghost');
+		openHotkeysBtn.addEventListener('click', () => {
+			const setting = this.app && this.app.setting;
+			if (setting && typeof setting.openTabById === 'function') {
+				setting.openTabById('hotkeys');
+			}
+		});
+		hotkeySetting.controlEl.appendChild(openHotkeysBtn);
+
+		const firstStatus = this.plugin.settings.statuses && this.plugin.settings.statuses[0];
+		const firstStatusLabel = firstStatus && firstStatus.label ? firstStatus.label : nrT('status.confirmed');
+		const cmdList = containerEl.createDiv({ cls: 'nr-settings-cmd-list' });
+		cmdList.createEl('div', { cls: 'nr-settings-cmd', text: nrT('settings.cmdHint1') });
+		cmdList.createEl('div', { cls: 'nr-settings-cmd', text: nrT('settings.cmdHint2', { label: firstStatusLabel }) });
+		cmdList.createEl('div', { cls: 'nr-settings-cmd', text: nrT('settings.cmdHint3') });
+		cmdList.createEl('div', { cls: 'nr-settings-cmd', text: nrT('settings.cmdHint4') });
 	}
 
 	/** 「圆点与右侧内容的间距」说明：圆点紧邻行号时说明作用于行号 */
@@ -7777,28 +8062,34 @@ class NrSettingsTab extends PluginSettingTab {
 		const resetBtn = nrMakeIconLabelBtn(doc, 'rotate-ccw', nrT('settings.resetStatuses'), 'nr-btn nr-btn--ghost');
 		resetBtn.addEventListener('click', async () => {
 			const prev = this.plugin.settings.statuses.map((s) => Object.assign({}, s));
+			const prevExportIds =
+				this.plugin.settings.exportOptions && Array.isArray(this.plugin.settings.exportOptions.includeStatusIds)
+					? this.plugin.settings.exportOptions.includeStatusIds.slice()
+					: [];
 			this.plugin.settings.statuses = nrDefaultStatusesForLocale(nrGetLocale());
+			if (this.plugin.settings.exportOptions && Array.isArray(this.plugin.settings.exportOptions.includeStatusIds)) {
+				const validIds = new Set(this.plugin.settings.statuses.map((s) => s.id));
+				this.plugin.settings.exportOptions.includeStatusIds =
+					this.plugin.settings.exportOptions.includeStatusIds.filter((id) => validIds.has(id));
+			}
 			await this.plugin.saveSettings();
 			this.plugin.refreshAllViews();
 			this.display();
-			const notice = new Notice(nrT('settings.statusesResetNotice'), 8000);
-			const noticeEl = notice && (notice.messageEl || notice.noticeEl);
-			if (noticeEl && typeof noticeEl.createSpan === 'function' && typeof noticeEl.createEl === 'function') {
-				noticeEl.textContent = '';
-				const span = noticeEl.createSpan({ text: nrT('settings.statusesResetNotice') });
-				span.addClass('nr-notice-text');
-				const undoBtn = noticeEl.createEl('button', { text: nrT('notice.undoBtn'), cls: 'nr-notice-undo' });
-				undoBtn.type = 'button';
-				undoBtn.addEventListener('click', async (e2) => {
-					e2.preventDefault();
-					if (notice.hide) notice.hide();
+			nrShowActionNotice(
+				nrT('settings.statusesResetNotice'),
+				nrT('notice.undoBtn'),
+				async () => {
 					this.plugin.settings.statuses = prev;
+					if (this.plugin.settings.exportOptions && Array.isArray(this.plugin.settings.exportOptions.includeStatusIds)) {
+						this.plugin.settings.exportOptions.includeStatusIds = prevExportIds;
+					}
 					await this.plugin.saveSettings();
 					this.plugin.refreshAllViews();
 					if (this.containerEl && this.containerEl.isConnected) this.display();
 					new Notice(nrT('settings.statusesRestoredNotice'), 2500);
-				});
-			}
+				},
+				8000
+			);
 		});
 		actionsBar.appendChild(resetBtn);
 
@@ -7884,15 +8175,25 @@ class NrSettingsTab extends PluginSettingTab {
 					iconErr.style.display = '';
 				}
 			};
+			let hadIconError = !initIconOk;
 			syncIconValid(initIconOk);
 			icon.addEventListener('input', () => {
 				const ok = nrMountIcon(ico, icon.value.trim() || 'circle', '•');
+				if (ok && hadIconError) {
+					syncIconValid(true);
+					hadIconError = false;
+				}
+			});
+			icon.addEventListener('blur', () => {
+				const ok = nrMountIcon(ico, icon.value.trim() || 'circle', '•');
 				syncIconValid(ok);
+				hadIconError = !ok;
 			});
 			icon.addEventListener('change', async () => {
 				status.icon = icon.value.trim() || 'circle';
 				const ok = nrMountIcon(ico, status.icon, '•');
 				syncIconValid(ok);
+				hadIconError = !ok;
 				await this.plugin.saveSettings();
 				this.plugin.refreshAllViews();
 			});
@@ -7954,7 +8255,16 @@ class NrSettingsTab extends PluginSettingTab {
 					new Notice(nrT('notice.minOneStatus'));
 					return;
 				}
-				this.plugin.settings.statuses.splice(index, 1);
+				const removed = this.plugin.settings.statuses.splice(index, 1);
+				const removedId = removed[0] && removed[0].id;
+				if (
+					removedId &&
+					this.plugin.settings.exportOptions &&
+					Array.isArray(this.plugin.settings.exportOptions.includeStatusIds)
+				) {
+					this.plugin.settings.exportOptions.includeStatusIds =
+						this.plugin.settings.exportOptions.includeStatusIds.filter((id) => id !== removedId);
+				}
 				await this.plugin.saveSettings();
 				this.plugin.refreshAllViews();
 				this.display();
@@ -8057,12 +8367,14 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 						'nr-native-linenums',
 						'nr-gutter-left-of-numbers',
 						'nr-gutter-right-of-numbers',
-						'nr-hide-linenums'
+						'nr-hide-linenums',
+						'nr-bar-gap-on'
 					);
 				}
 				if (cm.dom.style && cm.dom.style.removeProperty) {
 					cm.dom.style.removeProperty('--nr-dim-opacity');
 					cm.dom.style.removeProperty('--nr-gutter-gap');
+					cm.dom.style.removeProperty('--nr-bar-gap');
 				}
 				delete cm.dom.__nrVarSig;
 			}
@@ -8120,11 +8432,23 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		if (typeof merged.dimOpacity !== 'number') merged.dimOpacity = 0.6;
 		// 旧版本默认值是 0.48（一个不好理解的档位）；未改过设置的用户一次性迁到 0.6
 		if (!raw.rev && merged.dimOpacity === 0.48) merged.dimOpacity = 0.6;
-		if (!raw.rev) merged.rev = 1;
+		// v1.0.1 起默认完成态绿色从高饱和 #10b981 降饱和为 #4d9a78（仅一次性迁移旧默认）
+		if ((raw.rev || 0) < 2) {
+			const conf = merged.statuses.find((s) => s.id === 'confirmed');
+			if (conf && String(conf.color || '').toLowerCase() === '#10b981') {
+				conf.color = '#4d9a78';
+			}
+			merged.rev = 2;
+		}
 		if (typeof merged.hoverDelay !== 'number') merged.hoverDelay = 120;
 		if (merged.gutterAlign !== 'center') merged.gutterAlign = 'top';
 		if (typeof merged.gutterGap !== 'number' || !Number.isFinite(merged.gutterGap)) {
 			merged.gutterGap = 4;
+		}
+		if (typeof merged.barGap !== 'number' || !Number.isFinite(merged.barGap)) {
+			merged.barGap = 4;
+		} else {
+			merged.barGap = nrClamp(Math.round(merged.barGap), 0, 24);
 		}
 		if (
 			merged.gutterPosition !== 'right-of-numbers' &&
@@ -8183,6 +8507,11 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			includeAiPrompt: rawExport.includeAiPrompt !== false,
 		};
 		merged.aiPromptTemplate = typeof raw.aiPromptTemplate === 'string' ? raw.aiPromptTemplate : '';
+		const rawTools = raw.topbarTools && typeof raw.topbarTools === 'object' ? raw.topbarTools : {};
+		merged.topbarTools = {};
+		for (const t of NR_TOPBAR_TOOLS) {
+			merged.topbarTools[t.id] = rawTools[t.id] !== false;
+		}
 		delete merged.aiExport;
 		this.settings = merged;
 	}
@@ -8847,7 +9176,7 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		const value = cm.state.field(nrStateField);
 		const inline = value.inlineMarks.map(nrCloneMark);
 		const toggle = !!(opts && opts.toggle);
-		const exact = inline.find((m) => m._from === from0 && m._to === to0);
+		const exact = inline.find((m) => !m.isOrphaned && m._from === from0 && m._to === to0);
 		const covering = exact
 			? null
 			: inline.find((m) => m._from <= from0 && m._to >= to0 && !m.isOrphaned);
@@ -9347,6 +9676,7 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		cm.dispatch({
 			effects: nrEffectPatch.of({ enabled: next, statuses: this.settings.statuses }),
 		});
+		if (!next && view.file && nrIsMemoPopoverOpenFor(view.file.path)) nrCloseActivePopover();
 		this.persistView(view);
 		this.refreshView(view);
 		if (next) new Notice(nrT('notice.reviewEnabled'), 2000);
@@ -9810,20 +10140,12 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 	}
 
 	showRestoreNotice(lost, targetPath) {
-		const notice = new Notice('', 10000);
-		const el = notice.messageEl || notice.noticeEl;
-		if (!el) return;
-		el.textContent = '';
-		el.createSpan({
-			text: nrT('notice.externalDrop', { count: lost }),
-			cls: 'nr-notice-text',
-		});
-		const btn = el.createEl('button', { text: nrT('notice.restoreBackupBtn'), cls: 'nr-notice-undo' });
-		btn.addEventListener('click', (ev) => {
-			ev.preventDefault();
-			notice.hide();
-			this.restoreBackup(targetPath);
-		});
+		nrShowActionNotice(
+			nrT('notice.externalDrop', { count: lost }),
+			nrT('notice.restoreBackupBtn'),
+			() => this.restoreBackup(targetPath),
+			10000
+		);
 	}
 
 	async restoreBackup(viewOrPath) {
@@ -9903,18 +10225,7 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 	}
 
 	showUndoNotice(message) {
-		const notice = new Notice('', 10000);
-		const el = notice.messageEl || notice.noticeEl;
-		if (!el) return;
-		el.textContent = '';
-		const text = el.createSpan({ text: message });
-		text.addClass('nr-notice-text');
-		const btn = el.createEl('button', { text: nrT('notice.undoBtn'), cls: 'nr-notice-undo' });
-		btn.addEventListener('click', (ev) => {
-			ev.preventDefault();
-			notice.hide();
-			this.undoLastClear();
-		});
+		nrShowActionNotice(message, nrT('notice.undoBtn'), () => this.undoLastClear(), 10000);
 	}
 
 	async undoLastClear() {
@@ -10169,6 +10480,16 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			name: nrT('cmd.toggleDrawer'),
 			callback: withSourceView((view) => {
 				nrEnsureViewShell(this, view);
+				const value = nrViewState(view);
+				if (!value || !value.enabled) {
+					view.editor.cm.dispatch({
+						effects: nrEffectPatch.of({ enabled: true, statuses: this.settings.statuses }),
+					});
+					this.persistView(view);
+					this.refreshView(view);
+					nrToggleDrawer(this, view, true);
+					return;
+				}
 				nrRefreshViewShell(this, view);
 				nrToggleDrawer(this, view);
 			}),

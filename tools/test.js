@@ -32,6 +32,7 @@ const PURE_MODULES = [
 const EXPORTS = [
 	'NR_UNMARKED',
 	'NR_DEFAULT_STATUSES',
+	'NR_I18N',
 	'nrSetLocale',
 	'nrGetLocale',
 	'nrT',
@@ -1138,8 +1139,10 @@ check('nrColorName 返回可读颜色名称而非裸 hex', () => {
 	L.nrSetLocale('en');
 	assertEq(L.nrColorName('#f59e0b'), 'Amber');
 	assertEq(L.nrColorName('#10b981'), 'Emerald');
+	assertEq(L.nrColorName('#4d9a78'), 'Sage green');
 	L.nrSetLocale('zh');
 	assertEq(L.nrColorName('#f59e0b'), '琥珀黄');
+	assertEq(L.nrColorName('#4d9a78'), '青绿');
 	assertEq(L.nrColorName('#123456'), '#123456');
 });
 
@@ -1156,11 +1159,94 @@ check('nrContrastTextColor 为浅色状态返回深色文字、深色状态返�
 	assertEq(L.nrContrastTextColor('#f59e0b'), '#111827');
 	assertEq(L.nrContrastTextColor('#fde047'), '#111827');
 	assertEq(L.nrContrastTextColor('#10b981'), '#111827');
+	assertEq(L.nrContrastTextColor('#4d9a78'), '#ffffff');
 	assertEq(L.nrContrastTextColor('#3b82f6'), '#ffffff');
 	assertEq(L.nrContrastTextColor('#ef4444'), '#ffffff');
 	assertEq(L.nrContrastTextColor('#1e293b'), '#ffffff');
 	assertEq(L.nrContrastTextColor('#fff'), '#111827');
 	assertEq(L.nrContrastTextColor('#000'), '#ffffff');
+});
+
+group('11. review-regressions · i18n 与孤立标记保护');
+
+check('NR_I18N en 与 zh 键集合完全一致，且源码中所有字面量 nrT key 均存在', () => {
+	const enKeys = Object.keys(L.NR_I18N.en).sort();
+	const zhKeys = Object.keys(L.NR_I18N.zh).sort();
+	assertEq(enKeys, zhKeys, 'en 与 zh 词典键集合不一致');
+
+	const srcDir = path.join(ROOT, 'src');
+	const srcFiles = fs.readdirSync(srcDir).filter((f) => f.endsWith('.js')).sort();
+	const missing = [];
+	for (const f of srcFiles) {
+		const code = fs.readFileSync(path.join(srcDir, f), 'utf8');
+		for (const m of code.matchAll(/\bnrT\(\s*(['"])([^'"]+)\1/g)) {
+			const key = m[2];
+			if (!(key in L.NR_I18N.en) || !(key in L.NR_I18N.zh)) {
+				missing.push(`${f}:${key}`);
+			}
+		}
+	}
+	assertEq(missing, [], `存在未定义或仅单语存在的 nrT 键：${missing.join(', ')}`);
+});
+
+check('已孤立的段落标记在后续输入时保持孤立且不覆写指纹', () => {
+	const text = '# Title\n\nCompletely unrelated paragraph about cooking pasta.\n\nFooter line.';
+	const nodes = L.nrParseBlocks(text);
+	const origFp = 'Theorem 3 states that all primes greater than two are odd';
+	const mark = {
+		id: 'bm_orphan',
+		statusId: 'issue',
+		note: 'Check proof of theorem 3',
+		startLine: 2,
+		blockType: 'paragraph',
+		headingPath: ['Title'],
+		fingerprint: origFp,
+		textHash: L.nrHashHex(origFp),
+		isOrphaned: false,
+	};
+	L.nrAnchorMarks(nodes, [mark], 52);
+	assertEq(mark.isOrphaned, true);
+
+	const text2 = text + '!';
+	const nodes2 = L.nrParseBlocks(text2);
+	const mapper = L.nrBuildOffsetMapper([
+		{ fromA: text.length, toA: text.length, fromB: text.length, toB: text.length + 1 },
+	]);
+	L.nrResyncBlockMarks(nodes2, [mark], mapper);
+	assertEq(mark.isOrphaned, true, '孤立段落标记不应因文末输入复活');
+	assertEq(mark._nodeIndex, -1);
+	assertEq(mark.fingerprint, origFp);
+});
+
+check('已孤立的划词标记在后续输入时保持孤立且不覆盖 selectedText', () => {
+	const text = 'The conclusion shows that results vary widely.';
+	const nodes = L.nrParseBlocks(text);
+	const mark = {
+		id: 'im_orphan',
+		selectedText: 'quantum entanglement',
+		comment: 'Verify this claim',
+		startLine: 0,
+		startChar: 4,
+		endLine: 0,
+		endChar: 24,
+		styles: ['highlight'],
+		color: '#f59e0b',
+		resolved: false,
+		isOrphaned: false,
+	};
+	L.nrAnchorInlineMarks(text, nodes, [mark], 62);
+	assertEq(mark.isOrphaned, true);
+
+	const text2 = text + '!';
+	const mapper = L.nrBuildOffsetMapper([
+		{ fromA: text.length, toA: text.length, fromB: text.length, toB: text.length + 1 },
+	]);
+	const collapsed = [];
+	const kept = L.nrResyncInlineMarks(text2, [mark], mapper, collapsed);
+	assertEq(kept.length, 0);
+	assertEq(collapsed.length, 1);
+	assertEq(collapsed[0].isOrphaned, true, '孤立划词标记不应因文末输入复活');
+	assertEq(collapsed[0].selectedText, 'quantum entanglement');
 });
 
 /* ==========================================================================

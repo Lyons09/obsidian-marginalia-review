@@ -283,7 +283,13 @@ const nrStateField = nrCMState.StateField.define({
 		if (!dirty && value.enabled && tr.selectionSet) {
 			const beforeLine = tr.startState.doc.lineAt(tr.startState.selection.main.head).number;
 			const afterLine = tr.state.doc.lineAt(tr.state.selection.main.head).number;
-			if (beforeLine !== afterLine) dirty = true;
+			if (beforeLine !== afterLine) {
+				const gutter = nrBuildGutterMap(tr.state, value, value.explicitMap, value.effective, value.derived);
+				const decorations = value.dim
+					? nrBuildDecorations(tr.state, value, value.explicitMap, value.effective, value.derived)
+					: value.decorations;
+				return Object.assign({}, value, { gutter, decorations });
+			}
 		}
 
 		// 无关事务（滚动触发的 viewportChanged、纯测量、其他插件的空事务）

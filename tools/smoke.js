@@ -211,6 +211,7 @@ const smokeExports = `
 	nrIsMemoPopoverOpenFor,
 	nrCloseActivePopover,
 	nrRefreshTopbar,
+	nrGetTopbarTools,
 	nrRefreshDrawer,
 	nrRefreshViewShell,
 	nrSyncDrawerBottomInset,
@@ -219,7 +220,9 @@ const smokeExports = `
 	nrIsExportPopoverOpenFor,
 	nrCloseExportPopover,
 	nrFormatExportTooltip,
+	nrGetExportOptions,
 	nrBuildPendingMarkdown,
+	nrFindInlineMarkAtPos,
 	nrSetLocale,
 	nrGetLocale,
 	nrBindDismiss,
@@ -1089,19 +1092,38 @@ async function runPluginTests() {
 
 	/* ---------------- 设置默认值与迁移 ---------------- */
 
-	await checkAsync('「弱化已读」默认不透明度为 0.6，旧默认值 0.48 会迁移', async () => {
+	await checkAsync('「弱化已读」默认不透明度为 0.6，旧默认值 0.48 会迁移，且 rev<2 的旧默认绿迁移为 #4d9a78', async () => {
 		const p = Object.create(PluginClass.prototype);
 		p.loadData = async () => ({});
 		await p.loadSettings();
 		assertEq(p.settings.dimOpacity, 0.6, '空设置应为 0.6');
 		assertEq(p.settings.gutterGap, 4, '圆点间距默认 4px');
+		assertEq(p.settings.barGap, 4, '竖线与正文间距默认 4px');
 		assertEq(p.settings.gutterPosition, 'left-of-numbers', '圆点默认在行号左侧');
+		assertEq(p.settings.statuses[0].color, '#4d9a78', '默认确认绿应为低饱和 #4d9a78');
 
 		const legacy = Object.create(PluginClass.prototype);
 		legacy.loadData = async () => ({ dimOpacity: 0.48, statuses: [] });
 		await legacy.loadSettings();
 		assertEq(legacy.settings.dimOpacity, 0.6, '旧默认值应迁移到 0.6');
-		assertEq(legacy.settings.rev, 1, '迁移后应打上 rev');
+		assertEq(legacy.settings.rev, 2, '迁移后应打上 rev 2');
+
+		const oldGreen = Object.create(PluginClass.prototype);
+		oldGreen.loadData = async () => ({
+			rev: 1,
+			statuses: [{ id: 'confirmed', label: 'Confirmed', color: '#10b981', icon: 'check', countsAsDone: true }],
+		});
+		await oldGreen.loadSettings();
+		assertEq(oldGreen.settings.statuses[0].color, '#4d9a78', 'rev<2 的旧默认绿应迁移到 #4d9a78');
+		assertEq(oldGreen.settings.rev, 2);
+
+		const customGreen = Object.create(PluginClass.prototype);
+		customGreen.loadData = async () => ({
+			rev: 2,
+			statuses: [{ id: 'confirmed', label: 'Confirmed', color: '#10b981', icon: 'check', countsAsDone: true }],
+		});
+		await customGreen.loadSettings();
+		assertEq(customGreen.settings.statuses[0].color, '#10b981', 'rev>=2 用户主动选择的 #10b981 不应被覆盖');
 
 		const tuned = Object.create(PluginClass.prototype);
 		tuned.loadData = async () => ({ dimOpacity: 0.48, rev: 1, statuses: [] });
@@ -1111,19 +1133,20 @@ async function runPluginTests() {
 
 	/* ---------------- 设置默认值与迁移 ---------------- */
 
-	await checkAsync('「弱化已读」默认不透明度为 0.6，旧默认值 0.48 会迁移', async () => {
+	await checkAsync('「弱化已读」默认不透明度为 0.6，旧默认值 0.48 会迁移（重复校验）', async () => {
 		const p = Object.create(PluginClass.prototype);
 		p.loadData = async () => ({});
 		await p.loadSettings();
 		assertEq(p.settings.dimOpacity, 0.6, '空设置应为 0.6');
 		assertEq(p.settings.gutterGap, 4, '圆点间距默认 4px');
+		assertEq(p.settings.barGap, 4, '竖线与正文间距默认 4px');
 		assertEq(p.settings.gutterPosition, 'left-of-numbers', '圆点默认在行号左侧');
 
 		const legacy = Object.create(PluginClass.prototype);
 		legacy.loadData = async () => ({ dimOpacity: 0.48, statuses: [] });
 		await legacy.loadSettings();
 		assertEq(legacy.settings.dimOpacity, 0.6, '旧默认值应迁移到 0.6');
-		assertEq(legacy.settings.rev, 1, '迁移后应打上 rev');
+		assertEq(legacy.settings.rev, 2, '迁移后应打上 rev 2');
 
 		const tuned = Object.create(PluginClass.prototype);
 		tuned.loadData = async () => ({ dimOpacity: 0.48, rev: 1, statuses: [] });
@@ -2493,7 +2516,10 @@ async function runPluginTests() {
 		assertEq(tabs.children[0].getAttribute('role'), 'tab');
 		assertEq(tabs.children[0].getAttribute('aria-selected'), 'true');
 		const list = h.view.__nrShell.drawerInner.children.find((c) => c.className === 'nr-drawer-list');
-		assertEq(list.children[0].getAttribute('tabindex'), '0');
+		assertEq(list.children[0].getAttribute('role'), 'article');
+		const firstCardMain = list.children[0].children.find((c) => c.className === 'nr-card-main');
+		assertEq(firstCardMain.getAttribute('role'), 'button');
+		assertEq(firstCardMain.getAttribute('tabindex'), '0');
 	});
 
 	await checkAsync('loadSettings 在英文模式下初始化英文默认状态', async () => {
@@ -3527,6 +3553,383 @@ async function runPluginTests() {
 		assertEq(h.plugin.settings.aiPromptTemplate, 'My custom prompt');
 		assertEq('aiExport' in h.plugin.settings, false);
 	});
+
+	await checkAsync('并发 rename 保留全部 index.json 条目，且写盘失败时不删除旧审阅文件', async () => {
+		const files = new Map();
+		let failWrite = false;
+		const adapter = {
+			exists: async (p) => files.has(p),
+			read: async (p) => {
+				if (!files.has(p)) throw new Error('missing');
+				return files.get(p);
+			},
+			write: async (p, content) => {
+				await Promise.resolve();
+				if (failWrite && p.endsWith('.json') && !p.endsWith('index.json')) {
+					throw new Error('disk locked');
+				}
+				files.set(p, content);
+			},
+			remove: async (p) => {
+				files.delete(p);
+			},
+			mkdir: async () => {},
+			list: async () => ({ files: Array.from(files.keys()) }),
+		};
+		const plugin = { app: { vault: { adapter, configDir: '.cfg' } }, manifest: { id: 'marginalia-review', dir: '.cfg/plugins/marginalia-review' } };
+		const store = new S.NrReviewStore(plugin);
+		for (const p of ['dir/a.md', 'dir/b.md', 'dir/c.md']) {
+			const data = store.emptyData(p);
+			data.noteMemo = `memo ${p}`;
+			store.cache.set(p, data);
+			store.loaded.add(p);
+			assertEq(await store.saveNow(p), true);
+		}
+		// 模拟冷启动 index 未加载时并发重命名整个文件夹
+		store._index = null;
+		await Promise.all([
+			store.rename('dir/a.md', 'moved/a.md'),
+			store.rename('dir/b.md', 'moved/b.md'),
+			store.rename('dir/c.md', 'moved/c.md'),
+		]);
+		const idx = JSON.parse(files.get(store.indexPath()));
+		assertEq(Object.keys(idx.files).sort(), ['moved/a.md', 'moved/b.md', 'moved/c.md']);
+
+		// 模拟写盘失败：旧文件必须保留
+		const oldDiskPath = store.pathFor('moved/a.md');
+		assert(files.has(oldDiskPath), 'rename 前旧文件应存在');
+		failWrite = true;
+		await store.rename('moved/a.md', 'broken/a.md');
+		assert(files.has(oldDiskPath), 'saveNow 失败时绝不能删除旧审阅 JSON');
+		assert(!files.has(store.pathFor('broken/a.md')), '失败的目标文件不应存在');
+	});
+
+	check('nrCollectTodoItems 在待定父标题下仍保留独立备注或不同状态的子段', () => {
+		const sample = ['# Parent', '', 'Child note line', '', 'Child issue line', '', 'Child inherited line'].join('\n');
+		const st = makeState(sample, 0);
+		let v = fieldSpec.create(st);
+		v = fieldSpec.update(v, {
+			docChanged: false,
+			selectionSet: false,
+			startState: st,
+			state: st,
+			effects: [
+				patchEffect.of({
+					enabled: true,
+					marks: [
+						{ id: 'm0', statusId: 'pending', note: '', resolved: false, startLine: 0 },
+						{ id: 'm1', statusId: 'pending', note: 'Check this detail', resolved: false, startLine: 2 },
+						{ id: 'm2', statusId: 'issue', note: '', resolved: false, startLine: 4 },
+					],
+				}),
+			],
+		});
+		const todo = S.nrCollectTodoItems(v);
+		assertEq(todo.map((it) => it.nodeIndex), [0, 1, 2], '父标题、带备注子段、不同状态子段均应列出，同状态继承子段应折叠');
+	});
+
+	check('nrBuildPendingMarkdown 不导出已解决的段落备注（即使勾选了所属状态）', () => {
+		const h = makePluginHarness('# Section\n\nParagraph text.', 0, 0);
+		h.plugin.settings.exportOptions = {
+			includeMemo: false,
+			includeComments: true,
+			includeStatusIds: ['confirmed'],
+			includeAiPrompt: false,
+		};
+		h.patch({
+			enabled: true,
+			marks: [
+				{ id: 'bm_res', statusId: 'confirmed', note: 'Already resolved note', resolved: true, startLine: 2 },
+			],
+		});
+		const md = S.nrBuildPendingMarkdown(h.plugin, h.view, h.cm.state.field(S.nrStateField));
+		assert(md.includes('Paragraph text.'), '勾选的状态段落本身应导出');
+		assert(!md.includes('Already resolved note'), '已解决的段落备注不应泄露进导出结果');
+	});
+
+	check('nrGetExportOptions 与 tooltip 自动过滤已删除的状态 ID', () => {
+		const h = makePluginHarness(text, 0, 0);
+		h.plugin.settings.exportOptions = {
+			includeMemo: false,
+			includeComments: false,
+			includeStatusIds: ['deleted_status_xyz', 'issue'],
+			includeAiPrompt: false,
+		};
+		const cfg = S.nrGetExportOptions(h.plugin);
+		assertEq(cfg.includeStatusIds, ['issue']);
+		const tip = S.nrFormatExportTooltip(h.plugin);
+		assert(!tip.includes('deleted_status_xyz'), '悬停提示不应残留已删除的状态 ID');
+	});
+
+	check('无关段落输入递增 rev 时，顶栏与抽屉签名保持稳定不重绘', () => {
+		const h = makePluginHarness('# Heading\n\nUnmarked paragraph', 0, 0);
+		const doc = {
+			activeElement: null,
+			addEventListener() {},
+			removeEventListener() {},
+			createElement(tag) {
+				const el = makeFakeEl(doc);
+				el.tagName = String(tag || 'div').toUpperCase();
+				el.querySelectorAll = () => [];
+				el.querySelector = () => null;
+				return el;
+			},
+			querySelector: () => null,
+			body: null,
+		};
+		doc.body = doc.createElement('body');
+		doc.defaultView = { innerWidth: 1024, innerHeight: 768 };
+		const contentEl = doc.createElement('div');
+		const topbar = doc.createElement('div');
+		topbar.isConnected = true;
+		const drawer = doc.createElement('div');
+		drawer.isConnected = true;
+		const drawerInner = doc.createElement('div');
+		h.view.__nrShell = {
+			topbar,
+			drawer,
+			drawerInner,
+			contentEl,
+			topSig: '',
+			drawerSig: '',
+			drawerOpen: true,
+			tab: 'todo',
+			renderComp: null,
+		};
+		h.patch({ enabled: true });
+		S.nrRefreshTopbar(h.plugin, h.view, h.cm.state.field(S.nrStateField));
+		S.nrRefreshDrawer(h.plugin, h.view);
+		const prevTopSig = h.view.__nrShell.topSig;
+		const prevDrawerSig = h.view.__nrShell.drawerSig;
+		const prevRev = h.cm.state.field(S.nrStateField).rev;
+
+		// 模拟一次仅变更 rev 的文档输入（未改统计与标记内容）
+		const nextVal = Object.assign({}, h.cm.state.field(S.nrStateField), { rev: prevRev + 1 });
+		const origField = h.cm.state.field;
+		h.cm.state.field = (f, req) => (f === S.nrStateField ? nextVal : origField.call(h.cm.state, f, req));
+		S.nrRefreshTopbar(h.plugin, h.view, nextVal);
+		S.nrRefreshDrawer(h.plugin, h.view);
+		assertEq(h.view.__nrShell.topSig, prevTopSig);
+		assertEq(h.view.__nrShell.drawerSig, prevDrawerSig);
+	});
+
+	check('nrFindInlineMarkAtPos 在重叠划词中优先命中更短的内层标记', () => {
+		const outer = { id: 'outer', _from: 0, _to: 20, comment: '', isOrphaned: false };
+		const inner = { id: 'inner', _from: 5, _to: 10, comment: 'detail', isOrphaned: false };
+		const v = { inlineMarks: [outer, inner] };
+		assertEq(S.nrFindInlineMarkAtPos(v, 7).id, 'inner');
+		assertEq(S.nrFindInlineMarkAtPos(v, 2).id, 'outer');
+		assertEq(S.nrFindInlineMarkAtPos(v, 25), null);
+	});
+
+	check('审阅关闭期间打开备忘后刷新视图不自动关闭，切到阅读视图才关闭', () => {
+		const h = makePluginHarness(text, 0, 0);
+		const doc = {
+			activeElement: null,
+			addEventListener() {},
+			removeEventListener() {},
+			createElement(tag) {
+				const el = makeFakeEl(doc);
+				el.tagName = String(tag || 'div').toUpperCase();
+				el.querySelectorAll = () => [];
+				el.querySelector = () => null;
+				return el;
+			},
+			querySelector: () => null,
+			body: null,
+		};
+		doc.body = doc.createElement('body');
+		doc.defaultView = { innerWidth: 1024, innerHeight: 768, addEventListener() {}, removeEventListener() {} };
+		const contentEl = doc.createElement('div');
+		const topbar = doc.createElement('div');
+		topbar.isConnected = true;
+		const drawer = doc.createElement('div');
+		h.view.contentEl = contentEl;
+		h.view.getMode = () => 'source';
+		h.view.__nrShell = { topbar, drawer, drawerInner: drawer, contentEl, topSig: '', drawerSig: '', drawerOpen: false, tab: 'todo', renderComp: null };
+		h.patch({ enabled: false });
+		S.nrOpenMemoPopover({ anchorEl: contentEl, doc, win: doc.defaultView, key: h.view.file.path, initialText: 'draft' });
+		assertEq(S.nrIsMemoPopoverOpenFor(h.view.file.path), true);
+		S.nrRefreshViewShell(h.plugin, h.view);
+		assertEq(S.nrIsMemoPopoverOpenFor(h.view.file.path), true, '仍在编辑视图时不应因未开启审阅而自动关闭备忘');
+		h.view.getMode = () => 'preview';
+		S.nrRefreshViewShell(h.plugin, h.view);
+		assertEq(S.nrIsMemoPopoverOpenFor(h.view.file.path), false, '切到阅读视图时应关闭备忘');
+	});
+
+	check('UI/UX 无障碍回归：导出浮层焦点陷阱、顶栏色点与卡片分离、备忘复位按钮', () => {
+		const doc = {
+			activeElement: null,
+			listeners: {},
+			addEventListener(type, fn) { (this.listeners[type] || (this.listeners[type] = [])).push(fn); },
+			removeEventListener(type, fn) {
+				const list = this.listeners[type] || [];
+				const at = list.indexOf(fn);
+				if (at >= 0) list.splice(at, 1);
+			},
+			createElement(tag) {
+				const el = makeFakeEl(doc);
+				el.tagName = String(tag || 'div').toUpperCase();
+				el.contains = (t) => t === el || el.children.some((c) => c === t || (c.contains && c.contains(t)));
+				el.querySelectorAll = () => [];
+				el.querySelector = () => null;
+				return el;
+			},
+			querySelector: () => null,
+			body: null,
+		};
+		doc.body = doc.createElement('body');
+		doc.defaultView = { innerWidth: 1024, innerHeight: 768, addEventListener() {}, removeEventListener() {} };
+
+		// 1) 导出浮层设 aria-modal 且绑定焦点陷阱 Tab 监听
+		const h = makePluginHarness('# Heading\n\nBody text.', 0, 0);
+		h.patch({
+			enabled: true,
+			marks: [{ id: 'bm_a11y', statusId: 'issue', note: 'Check this', resolved: false, startLine: 2 }],
+		});
+		const anchor = doc.createElement('button');
+		anchor.isConnected = true;
+		const expPop = S.nrOpenExportOptionsPopover(h.plugin, h.view, anchor);
+		assertEq(expPop.el.getAttribute('aria-modal'), 'true', '导出浮层应设 aria-modal=true');
+		assert(expPop.el.listeners && expPop.el.listeners.keydown && expPop.el.listeners.keydown.length > 0, '导出浮层应绑定焦点陷阱 keydown');
+		S.nrCloseExportPopover();
+
+		// 2) 顶栏彩色状态胶囊含 .nr-chip-dot；抽屉卡片为 article 且 .nr-card-main 与 .nr-card-actions 分离
+		const contentEl = doc.createElement('div');
+		const topbar = doc.createElement('div');
+		topbar.isConnected = true;
+		const drawer = doc.createElement('div');
+		drawer.isConnected = true;
+		const drawerInner = doc.createElement('div');
+		h.view.contentEl = contentEl;
+		h.view.getMode = () => 'source';
+		h.view.__nrShell = { topbar, drawer, drawerInner, contentEl, topSig: '', drawerSig: '', drawerOpen: true, tab: 'todo', renderComp: null };
+		S.nrRefreshTopbar(h.plugin, h.view, h.cm.state.field(S.nrStateField));
+		const filters = topbar.children.find((c) => c.className === 'nr-topbar-filters');
+		const issueChip = filters.children.find((c) => c.getAttribute('data-filter') === 'issue');
+		assert(issueChip.children.some((c) => c.className === 'nr-chip-dot'), '顶栏彩色状态胶囊应渲染 .nr-chip-dot');
+
+		S.nrRefreshDrawer(h.plugin, h.view);
+		const list = drawerInner.children.find((c) => c.className === 'nr-drawer-list');
+		const card = list.children.find((c) => c.className === 'nr-card');
+		assert(card, '抽屉应渲染卡片');
+		assertEq(card.getAttribute('role'), 'article', '卡片外层不应使用 role=button 嵌套子按钮');
+		const cardMain = card.children.find((c) => c.className === 'nr-card-main');
+		const cardActions = card.children.find((c) => c.className === 'nr-card-actions');
+		assert(cardMain && cardMain.getAttribute('role') === 'button', '卡片主区应承担 role=button');
+		assert(cardActions && cardActions.children.length > 0, '卡片操作按钮应作为主区的平级兄弟存在');
+
+		// 3) 批注弹窗与备忘弹窗 textarea 具备 aria-label；备忘在 custom 位置显示复位按钮且点击后隐藏
+		const commentPop = S.nrOpenCommentPopover({ anchorEl: anchor, doc, win: doc.defaultView, title: 'Block note' });
+		const commentArea = commentPop.el.children.find((c) => c.tagName === 'TEXTAREA');
+		assertEq(commentArea.getAttribute('aria-label'), 'Block note');
+		S.nrCloseActivePopover();
+
+		let resetCalls = 0;
+		const memoPop = S.nrOpenMemoPopover({
+			anchorEl: anchor,
+			doc,
+			win: doc.defaultView,
+			key: 'reset-btn.md',
+			position: 'custom',
+			customPos: { rx: 0.2, ry: 0.2 },
+			initialText: 'memo text',
+			onResetPosition: () => { resetCalls += 1; },
+		});
+		const memoBody = memoPop.el.children.find((c) => c.className === 'nr-memo-body');
+		const memoArea = memoBody.children.find((c) => c.tagName === 'TEXTAREA');
+		assert(!!memoArea.getAttribute('aria-label'), '备忘 textarea 应具备 aria-label');
+		const memoHead = memoPop.el.children.find((c) => c.className === 'nr-popover-head');
+		const memoHeadActions = memoHead.children.find((c) => c.className === 'nr-popover-head-actions');
+		const resetBtn = memoHeadActions.children.find((c) => String(c.className).includes('nr-memo-reset-pos-btn'));
+		assert(resetBtn, '备忘标题栏应包含复位按钮');
+		assertEq(resetBtn.style.display, '', 'custom 位置时应显示复位按钮');
+		resetBtn.fire('click', { preventDefault() {}, stopPropagation() {} });
+		assertEq(resetCalls, 1);
+		assertEq(resetBtn.style.display, 'none', '点击复位后应隐藏复位按钮');
+		S.nrCloseActivePopover();
+	});
+
+	await checkAsync('顶栏功能按钮可自定义显隐且联动分隔线与 AI 提示词跳转聚焦标记', async () => {
+		const h = makePluginHarness('# Heading\n\nBody text.', 0, 0);
+		h.plugin.loadData = async () => ({
+			topbarTools: { dim: false, auto: false, markrest: false, memo: false, drawer: false, clear: true },
+		});
+		await h.plugin.loadSettings();
+		assertEq(S.nrGetTopbarTools(h.plugin), {
+			dim: false,
+			auto: false,
+			markrest: false,
+			memo: false,
+			drawer: false,
+			clear: true,
+		});
+
+		const doc = {
+			activeElement: null,
+			listeners: {},
+			addEventListener(type, fn) { (this.listeners[type] || (this.listeners[type] = [])).push(fn); },
+			removeEventListener(type, fn) {
+				const list = this.listeners[type] || [];
+				const at = list.indexOf(fn);
+				if (at >= 0) list.splice(at, 1);
+			},
+			createElement(tag) {
+				const el = makeFakeEl(doc);
+				el.tagName = String(tag || 'div').toUpperCase();
+				el.contains = (t) => t === el || el.children.some((c) => c === t || (c.contains && c.contains(t)));
+				el.querySelectorAll = () => [];
+				el.querySelector = () => null;
+				return el;
+			},
+			querySelector: () => null,
+			body: null,
+		};
+		doc.body = doc.createElement('body');
+		doc.defaultView = { innerWidth: 1024, innerHeight: 768, addEventListener() {}, removeEventListener() {} };
+
+		const contentEl = doc.createElement('div');
+		const topbar = doc.createElement('div');
+		topbar.isConnected = true;
+		const drawer = doc.createElement('div');
+		h.view.contentEl = contentEl;
+		h.view.getMode = () => 'source';
+		h.view.__nrShell = { topbar, drawer, drawerInner: drawer, contentEl, topSig: '', drawerSig: '', drawerOpen: false, tab: 'todo', renderComp: null };
+		h.patch({ enabled: true });
+
+		// 只剩「清除」时，不应出现孤立分隔线
+		S.nrRefreshTopbar(h.plugin, h.view, h.cm.state.field(S.nrStateField));
+		const tools1 = topbar.children.find((c) => c.className === 'nr-topbar-tools');
+		assert(tools1, '只留清除按钮时应渲染 tools 容器');
+		assertEq(tools1.children.some((c) => c.className === 'nr-topbar-divider'), false, '只留清除按钮时不应有孤立分隔线');
+		assertEq(tools1.children.length, 1);
+
+		// 隐藏全部功能按钮时，整个 tools 容器不挂载
+		topbar.children = [];
+		h.plugin.settings.topbarTools.clear = false;
+		S.nrRefreshTopbar(h.plugin, h.view, h.cm.state.field(S.nrStateField));
+		assertEq(topbar.children.some((c) => c.className === 'nr-topbar-tools'), false, '全部隐藏时不应渲染空的 tools 容器');
+
+		// 仅留 memo + clear 时，分隔线应正常出现
+		topbar.children = [];
+		h.plugin.settings.topbarTools.memo = true;
+		h.plugin.settings.topbarTools.clear = true;
+		S.nrRefreshTopbar(h.plugin, h.view, h.cm.state.field(S.nrStateField));
+		const tools3 = topbar.children.find((c) => c.className === 'nr-topbar-tools');
+		assert(tools3.children.some((c) => c.className === 'nr-topbar-divider'), '常规按钮与清除按钮同时显示时应保留分隔线');
+
+		// 导出浮层编辑提示词按钮应标记自动聚焦
+		h.plugin.manifest = { id: 'marginalia-review' };
+		h.plugin.app.setting = { open() {}, openTabById() {} };
+		const anchor = doc.createElement('button');
+		anchor.isConnected = true;
+		const pop = S.nrOpenExportOptionsPopover(h.plugin, h.view, anchor);
+		const body = pop.el.children.find((c) => c.className === 'nr-export-body');
+		const promptRow = body.children.find((c) => c.className === 'nr-export-prompt-row');
+		const editBtn = promptRow.children.find((c) => c.className === 'nr-export-edit-btn');
+		editBtn.fire('click', { preventDefault() {}, stopPropagation() {} });
+		assertEq(h.plugin._focusAiPromptOnOpen, true, '点击编辑提示词应设置自动聚焦标记');
+	});
 }
 
 /* ==========================================================================
@@ -3584,6 +3987,8 @@ check('光标行内移动不重算，跨行才重算（active 圆点跟随）', 
 	};
 	const next = fieldSpec.update(base, crossLine);
 	assert(next !== base, '跨行移动应重算');
+	assert(next.decorations === base.decorations, '未开启弱化已读时跨行移动应复用 decorations');
+	assert(next.progress === base.progress, '跨行移动应复用 progress');
 	const active = Array.from(next.gutter.values()).filter((e) => e.active);
 	assert(active.length === 1, `active 圆点数量异常：${active.length}`);
 	assert(active[0].nodeIndex === target.index, 'active 圆点没跟到光标所在块');
@@ -3599,22 +4004,29 @@ check('lineMarkerChange 只在状态对象换引用时才要求重建边槽', ()
 
 check('nrApplyEditorVars 只在签名变化时写 CSS 变量', () => {
 	let writes = 0;
+	const classes = new Map();
 	const dom = {
 		style: {
 			setProperty() {
 				writes += 1;
 			},
 		},
-		classList: { toggle() {} },
+		classList: {
+			toggle(cls, val) {
+				classes.set(cls, !!val);
+			},
+		},
 	};
-	const settings = { dimOpacity: 0.6, gutterAlign: 'top', gutterGap: 4 };
+	const settings = { dimOpacity: 0.6, gutterAlign: 'top', gutterGap: 4, barGap: 4 };
 	assert(S.nrApplyEditorVars({ dom }, settings) === true, '首次应写入');
-	assert(writes === 2, `首次应写 2 个变量，实际 ${writes}`);
+	assert(writes === 3, `首次应写 3 个变量，实际 ${writes}`);
+	assert(classes.get('nr-bar-gap-on') === true, 'barGap>0 应开启 nr-bar-gap-on');
 	assert(S.nrApplyEditorVars({ dom }, settings) === false, '签名未变应跳过');
-	assert(writes === 2, `重复调用不应再写，实际 ${writes}`);
-	const changed = { dimOpacity: 0.8, gutterAlign: 'center', gutterGap: 6 };
+	assert(writes === 3, `重复调用不应再写，实际 ${writes}`);
+	const changed = { dimOpacity: 0.8, gutterAlign: 'center', gutterGap: 6, barGap: 0 };
 	assert(S.nrApplyEditorVars({ dom }, changed) === true, '签名变化应写入');
-	assert(writes === 4, `签名变化后应再写 2 个，实际 ${writes}`);
+	assert(writes === 6, `签名变化后应再写 3 个，实际 ${writes}`);
+	assert(classes.get('nr-bar-gap-on') === false, 'barGap=0 应关闭 nr-bar-gap-on');
 });
 
 check('滚动触发的空更新不通知插件（不再逐帧 refreshView）', () => {

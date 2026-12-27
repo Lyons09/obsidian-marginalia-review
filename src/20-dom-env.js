@@ -24,11 +24,43 @@ function nrGetDomEnv(el) {
 	return { doc, win };
 }
 
-/** 元素当前是否在某个（可能是副屏的）窗口里真实可见 */
-function nrIsElementVisible(el) {
-	if (!el || !el.isConnected) return false;
-	const rect = el.getBoundingClientRect();
-	return rect.width > 0 || rect.height > 0;
+/** 测算目标区域与 Obsidian 底部 .status-bar 的重叠高度（px，无重叠返回 0） */
+function nrMeasureStatusBarOverlap(doc, targetRect, maxInset) {
+	if (!doc || typeof doc.querySelector !== 'function' || !targetRect) return 0;
+	if (!(targetRect.width > 0 && targetRect.height > 0)) return 0;
+	const statusBar = doc.querySelector('.status-bar');
+	if (!statusBar || typeof statusBar.getBoundingClientRect !== 'function') return 0;
+	const sRect = statusBar.getBoundingClientRect();
+	const overlaps =
+		sRect.width > 0 &&
+		sRect.height > 0 &&
+		sRect.left < targetRect.right - 2 &&
+		sRect.right > targetRect.left + 2 &&
+		sRect.top < targetRect.bottom &&
+		sRect.bottom > targetRect.top;
+	if (!overlaps) return 0;
+	return nrClamp(Math.ceil(targetRect.bottom - sRect.top) + 6, 0, typeof maxInset === 'number' ? maxInset : 72);
+}
+
+/** 展示带单个操作按钮的 Notice（撤销 / 恢复备份等复用） */
+function nrShowActionNotice(message, buttonText, onClick, timeout) {
+	const NoticeCtor = typeof nrObsidian !== 'undefined' && nrObsidian ? nrObsidian.Notice : null;
+	if (typeof NoticeCtor !== 'function') return null;
+	const notice = new NoticeCtor(message, typeof timeout === 'number' ? timeout : 8000);
+	const el = notice && (notice.messageEl || notice.noticeEl);
+	if (el && typeof el.createSpan === 'function' && typeof el.createEl === 'function') {
+		el.textContent = '';
+		const span = el.createSpan({ text: message });
+		if (span && typeof span.addClass === 'function') span.addClass('nr-notice-text');
+		const btn = el.createEl('button', { text: buttonText, cls: 'nr-notice-undo' });
+		btn.type = 'button';
+		btn.addEventListener('click', (ev) => {
+			ev.preventDefault();
+			if (notice.hide) notice.hide();
+			if (onClick) onClick();
+		});
+	}
+	return notice;
 }
 
 /**
@@ -175,14 +207,6 @@ function nrBindFocusTrap(el) {
 	};
 }
 
-/** 创建元素的便捷函数，始终使用传入 doc */
-function nrEl(doc, tag, className, text) {
-	const el = doc.createElement(tag);
-	if (className) el.className = className;
-	if (text != null) el.textContent = text;
-	return el;
-}
-
 /**
  * 把「MarkdownView 或 CM6 EditorView」统一成 CM6 EditorView。
  * CM6 扩展回传的永远是 EditorView，插件内部动作拿到的是 MarkdownView，
@@ -250,15 +274,18 @@ function nrApplyEditorVars(cm, settings) {
 	const dim = settings.dimOpacity == null ? 0.6 : settings.dimOpacity;
 	const align = settings.gutterAlign === 'center' ? 'center' : 'top';
 	const gap = settings.gutterGap == null ? 4 : settings.gutterGap;
+	const barGap = settings.barGap == null ? 4 : nrClamp(settings.barGap, 0, 24);
 	// 类名 toggle 到相同值不会触发样式失效，每次进来都写一遍，
 	// 避免任何一条路径漏写导致对齐方式停在旧值上。
 	dom.classList.toggle('nr-gutter-top', align === 'top');
 	dom.classList.toggle('nr-gutter-center', align === 'center');
-	const sig = `${dim}|${gap}`;
+	dom.classList.toggle('nr-bar-gap-on', barGap > 0);
+	const sig = `${dim}|${gap}|${barGap}`;
 	if (dom.__nrVarSig === sig) return false;
 	dom.__nrVarSig = sig;
 	dom.style.setProperty('--nr-dim-opacity', String(dim));
 	dom.style.setProperty('--nr-gutter-gap', `${gap}px`);
+	dom.style.setProperty('--nr-bar-gap', `${barGap}px`);
 	return true;
 }
 

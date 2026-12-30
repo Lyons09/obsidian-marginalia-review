@@ -212,6 +212,8 @@ const smokeExports = `
 	nrCloseActivePopover,
 	nrRefreshTopbar,
 	nrGetTopbarTools,
+	nrHandleTopbarFilter,
+	nrFindFurthestMarkedRange,
 	nrRefreshDrawer,
 	nrRefreshViewShell,
 	nrSyncDrawerBottomInset,
@@ -3853,10 +3855,11 @@ async function runPluginTests() {
 	await checkAsync('顶栏功能按钮可自定义显隐且联动分隔线与 AI 提示词跳转聚焦标记', async () => {
 		const h = makePluginHarness('# Heading\n\nBody text.', 0, 0);
 		h.plugin.loadData = async () => ({
-			topbarTools: { dim: false, auto: false, markrest: false, memo: false, drawer: false, clear: true },
+			topbarTools: { furthest: false, dim: false, auto: false, markrest: false, memo: false, drawer: false, clear: true },
 		});
 		await h.plugin.loadSettings();
 		assertEq(S.nrGetTopbarTools(h.plugin), {
+			furthest: false,
 			dim: false,
 			auto: false,
 			markrest: false,
@@ -3929,6 +3932,210 @@ async function runPluginTests() {
 		const editBtn = promptRow.children.find((c) => c.className === 'nr-export-edit-btn');
 		editBtn.fire('click', { preventDefault() {}, stopPropagation() {} });
 		assertEq(h.plugin._focusAiPromptOnOpen, true, '点击编辑提示词应设置自动聚焦标记');
+	});
+
+	await checkAsync('loadSettings 迁移 autoIssueOnNote、自愈全未勾完成态，且 doneStatusId/issueStatusId 语义严格', async () => {
+		const h = makePluginHarness('# H\n\nBody', 0, 0);
+		// 旧 autoIssueOnNote: false -> autoNoteStatusId: ''
+		h.plugin.loadData = async () => ({ autoIssueOnNote: false });
+		await h.plugin.loadSettings();
+		assertEq(h.plugin.settings.autoNoteStatusId, '');
+		assertEq(h.plugin.autoNoteStatusId(), null);
+
+		// 旧 autoIssueOnNote: true 且 issue 被勾成完成态 -> 自动落到最后一个非完成态 (pending)
+		h.plugin.loadData = async () => ({
+			autoIssueOnNote: true,
+			statuses: [
+				{ id: 'confirmed', label: '确认', color: '#4d9a78', icon: 'check', countsAsDone: true },
+				{ id: 'pending', label: '待定', color: '#f59e0b', icon: 'clock', countsAsDone: false },
+				{ id: 'issue', label: '跳过', color: '#94a3b8', icon: 'x', countsAsDone: true },
+			],
+		});
+		await h.plugin.loadSettings();
+		assertEq(h.plugin.settings.autoNoteStatusId, 'pending');
+		assertEq(h.plugin.issueStatusId(), 'pending');
+
+		// 全部未勾 countsAsDone -> loadSettings 自愈为第一个状态 countsAsDone = true
+		h.plugin.loadData = async () => ({
+			statuses: [
+				{ id: 'a', label: 'A', color: '#111111', icon: 'circle', countsAsDone: false },
+				{ id: 'b', label: 'B', color: '#222222', icon: 'circle', countsAsDone: false },
+			],
+		});
+		await h.plugin.loadSettings();
+		assertEq(h.plugin.settings.statuses[0].countsAsDone, true);
+
+		// 若运行时手工清空 countsAsDone，doneStatusId 不得拿非完成态 list[0] 兜底
+		h.plugin.settings.statuses.forEach((s) => (s.countsAsDone = false));
+		assertEq(h.plugin.doneStatusId(), null);
+	});
+
+	await checkAsync('setBlockNote 对显式已确认段落也自动切换状态，关闭时不改动，已有待定态保留', async () => {
+		const h = makePluginHarness('# H\n\nAlpha\n\nBeta\n\nGamma', 0, 0);
+		h.plugin.settings.autoNoteStatusId = 'issue';
+		const alpha = h.value.nodes.find((n) => n.rawHeadLine === 'Alpha');
+		const beta = h.value.nodes.find((n) => n.rawHeadLine === 'Beta');
+		const gamma = h.value.nodes.find((n) => n.rawHeadLine === 'Gamma');
+
+		// Alpha 显式确认后写备注 → 应切到 issue
+		await h.plugin.setBlockStatus(h.view, alpha.index, 'confirmed');
+		await h.plugin.setBlockNote(h.view, alpha.index, 'Needs fix');
+		let v = h.cm.state.field(S.nrStateField);
+		assertEq(v.effective[alpha.index].statusId, 'issue');
+
+		// Beta 显式待定后写备注 → 保留 pending
+		await h.plugin.setBlockStatus(h.view, beta.index, 'pending');
+		await h.plugin.setBlockNote(h.view, beta.index, 'Check later');
+		v = h.cm.state.field(S.nrStateField);
+		assertEq(v.effective[beta.index].statusId, 'pending');
+
+		// 关闭自动标记后，Gamma 显式确认写备注 → 保持 confirmed
+		h.plugin.settings.autoNoteStatusId = '';
+		await h.plugin.setBlockStatus(h.view, gamma.index, 'confirmed');
+		await h.plugin.setBlockNote(h.view, gamma.index, 'Note only');
+		v = h.cm.state.field(S.nrStateField);
+		assertEq(v.effective[gamma.index].statusId, 'confirmed');
+	});
+
+	check('nrOpenClearDialog 在多完成态下显示「仅清除已完成标记」', () => {
+		const doc = {
+			activeElement: null,
+			listeners: {},
+			addEventListener(type, fn) { (this.listeners[type] || (this.listeners[type] = [])).push(fn); },
+			removeEventListener(type, fn) {
+				const list = this.listeners[type] || [];
+				const at = list.indexOf(fn);
+				if (at >= 0) list.splice(at, 1);
+			},
+			createElement() {
+				const el = makeFakeEl(doc);
+				el.contains = (t) => t === el || el.children.some((c) => c === t || (c.contains && c.contains(t)));
+				el.focus = () => {};
+				el.querySelectorAll = () => [];
+				return el;
+			},
+			body: null,
+		};
+		doc.body = makeFakeEl(doc);
+		doc.defaultView = { innerWidth: 1024, innerHeight: 768 };
+
+		S.nrSetLocale('zh');
+		const h = makePluginHarness('# H\n\nBody', 0, 0);
+		h.view.contentEl = makeFakeEl(doc);
+		h.plugin.settings.statuses = [
+			{ id: 'confirmed', label: '确认', color: '#4d9a78', icon: 'check', countsAsDone: true },
+			{ id: 'skipped', label: '跳过', color: '#94a3b8', icon: 'skip-forward', countsAsDone: true },
+			{ id: 'issue', label: '有问题', color: '#ef4444', icon: 'alert-circle', countsAsDone: false },
+		];
+		h.patch({ enabled: true, statuses: h.plugin.settings.statuses });
+		const dlg = S.nrOpenClearDialog(h.plugin, h.view, h.view.contentEl);
+		const actions = dlg.children.find((c) => c.className === 'nr-dialog-actions');
+		const onlyDoneBtn = actions.children[1];
+		assert(onlyDoneBtn.textContent.includes('仅清除已完成标记'), `多完成态文案错误：${onlyDoneBtn.textContent}`);
+		S.nrCloseClearDialog();
+
+		// 单完成态仍显示具体名称
+		h.plugin.settings.statuses[1].countsAsDone = false;
+		h.patch({ statuses: h.plugin.settings.statuses });
+		const dlg2 = S.nrOpenClearDialog(h.plugin, h.view, h.view.contentEl);
+		const actions2 = dlg2.children.find((c) => c.className === 'nr-dialog-actions');
+		const onlyDoneBtn2 = actions2.children[1];
+		assert(onlyDoneBtn2.textContent.includes('仅清除「确认」标记'), `单完成态文案错误：${onlyDoneBtn2.textContent}`);
+		S.nrCloseClearDialog();
+	});
+
+	check('syncStatusCommands 按状态数量动态注册命令且保留前 3 个历史 ID', () => {
+		const h = makePluginHarness('# H\n\nBody', 0, 0);
+		const registered = new Map();
+		h.plugin.addCommand = (cmd) => registered.set(cmd.id, cmd);
+		h.plugin.removeCommand = (id) => registered.delete(id);
+		h.plugin._makeMarkSlotCallback = (i) => () => i;
+
+		// 2 个状态：不注册第 3 个空命令
+		h.plugin.settings.statuses = [
+			{ id: 'confirmed', label: 'OK', color: '#4d9a78', icon: 'check', countsAsDone: true },
+			{ id: 'pending', label: 'Wait', color: '#f59e0b', icon: 'clock', countsAsDone: false },
+		];
+		h.plugin.syncStatusCommands();
+		assertEq(Array.from(registered.keys()), ['mark-block-confirmed', 'mark-block-pending']);
+
+		// 4 个状态：前 3 个沿用历史 ID，第 4 个用 mark-block-slot-4
+		h.plugin.settings.statuses.push(
+			{ id: 'issue', label: 'Issue', color: '#ef4444', icon: 'alert-circle', countsAsDone: false },
+			{ id: 'later', label: 'Later', color: '#3b82f6', icon: 'clock', countsAsDone: false }
+		);
+		h.plugin.syncStatusCommands();
+		assertEq(Array.from(registered.keys()), [
+			'mark-block-confirmed',
+			'mark-block-pending',
+			'mark-block-issue',
+			'mark-block-slot-4',
+		]);
+	});
+
+	await checkAsync('顶栏筛选胶囊统一直接跳转且不展开抽屉，跳过同状态继承子项，支持跳到最远已标记', async () => {
+		const sample = ['# Sec 1', '- child 1', '- child 2', '', '# Sec 2', '- child 3'].join('\n');
+		const h = makePluginHarness(sample, 0, 0);
+		const sec1 = h.value.nodes.find((n) => n.rawHeadLine === '# Sec 1');
+		const sec2 = h.value.nodes.find((n) => n.rawHeadLine === '# Sec 2');
+		const child3 = h.value.nodes.find((n) => n.rawHeadLine === '- child 3');
+		await h.plugin.setBlockStatus(h.view, sec1.index, 'pending');
+		await h.plugin.setBlockStatus(h.view, sec2.index, 'pending');
+
+		const pulsed = [];
+		h.plugin.pulseRange = (_v, from, to) => pulsed.push({ from, to });
+		h.view.__nrShell = { drawerOpen: false };
+
+		// 从 Sec 1（head=0）首次点击 pending 胶囊：不打开抽屉，跳过继承的 child 1/2 直接跳到 Sec 2
+		S.nrHandleTopbarFilter(h.plugin, h.view, 'pending', null);
+		assertEq(h.view.__nrShell.drawerOpen, false, '点击筛选胶囊不应自动展开抽屉');
+		assertEq(pulsed[0].from, sec2.from);
+
+		// 光标移到 Sec 2 后再点：跳过继承的 child 3，回绕到 Sec 1
+		h.select(sec2.from, sec2.from);
+		S.nrHandleTopbarFilter(h.plugin, h.view, 'pending', null);
+		assertEq(pulsed[1].from, sec1.from);
+
+		// 跳到最远已标记位置：命中 child 3（继承自 Sec 2）
+		h.plugin.jumpToFurthestMarked(h.view);
+		assertEq(pulsed[2].from, child3.from);
+	});
+
+	check('reconcileAutoNoteStatus 运行期迁回可用非完成态或空串，且 syncStatusCommands 无变化时跳过重注册', () => {
+		const h = makePluginHarness('# H\n\nBody', 0, 0);
+		h.plugin.settings.statuses = [
+			{ id: 'confirmed', label: '确认', color: '#4d9a78', icon: 'check', countsAsDone: true },
+			{ id: 'pending', label: '待定', color: '#f59e0b', icon: 'clock', countsAsDone: false },
+			{ id: 'issue', label: '有问题', color: '#ef4444', icon: 'alert-circle', countsAsDone: false },
+		];
+		h.plugin.settings.autoNoteStatusId = 'issue';
+
+		// 把当前 autoNoteStatusId 改勾为完成态 → 回退到剩余非完成态 pending
+		h.plugin.settings.statuses[2].countsAsDone = true;
+		h.plugin.reconcileAutoNoteStatus();
+		assertEq(h.plugin.settings.autoNoteStatusId, 'pending');
+
+		// 删除剩余非完成态 → 回退为空串 ''
+		h.plugin.settings.statuses = h.plugin.settings.statuses.filter((s) => s.id !== 'pending');
+		h.plugin.reconcileAutoNoteStatus();
+		assertEq(h.plugin.settings.autoNoteStatusId, '');
+
+		// syncStatusCommands 签名未变时不得重复 remove/addCommand
+		let addCalls = 0;
+		let removeCalls = 0;
+		h.plugin._makeMarkSlotCallback = (i) => () => i;
+		h.plugin.addCommand = () => { addCalls += 1; };
+		h.plugin.removeCommand = () => { removeCalls += 1; };
+		h.plugin.syncStatusCommands();
+		assertEq(addCalls, 2);
+		assertEq(removeCalls, 0);
+		h.plugin.syncStatusCommands();
+		assertEq(addCalls, 2, '状态与语言未变时不应重复注册命令');
+		assertEq(removeCalls, 0, '状态与语言未变时不应重复注销命令');
+		h.plugin.settings.statuses[0].label = '已确认';
+		h.plugin.syncStatusCommands();
+		assertEq(removeCalls, 2, '状态改名后应注销旧命令并重注册');
+		assertEq(addCalls, 4);
 	});
 }
 

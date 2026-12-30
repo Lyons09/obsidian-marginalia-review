@@ -1,9 +1,9 @@
 {
 	"id": "marginalia-review",
 	"name": "Marginalia Review",
-	"version": "1.0.1",
+	"version": "1.0.2",
 	"minAppVersion": "1.8.0",
-	"description": "Non-invasive margin review for long notes: paragraph progress inheritance, inline marks and comments, floating note memo, and AI-ready feedback export.",
+	"description": "Review, highlight, and annotate long Markdown notes without modifying the text. Track reading progress by paragraph, add margin notes, inline comments, and a floating memo, and export AI-ready feedback.",
 	"author": "Lyons09",
 	"authorUrl": "https://github.com/Lyons09",
 	"isDesktopOnly": false

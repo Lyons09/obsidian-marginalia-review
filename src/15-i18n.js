@@ -72,6 +72,7 @@ const NR_I18N = {
 		'common.note': 'Note',
 		'common.fallbackNoteName': 'Current note',
 		'common.statusFallback': 'Status',
+		'common.removedStatus': 'Removed status',
 		'common.noSection': 'No section',
 
 		// Default statuses
@@ -137,6 +138,8 @@ const NR_I18N = {
 		'topbar.unmarked': 'Unmarked',
 		'topbar.comments': 'Comments',
 		'topbar.chipAria': '{label}: {count}. Click to jump to next.',
+		'topbar.furthest': 'Jump to furthest marked position (resume reading)',
+		'topbar.furthestEmpty': 'No marked blocks yet',
 		'topbar.dimOff': 'Stop dimming completed blocks',
 		'topbar.dimOn': 'Dim completed blocks',
 		'topbar.autoOff': 'Disable auto-mark while reading',
@@ -201,6 +204,7 @@ const NR_I18N = {
 		'dialog.clearNote': 'This never modifies note text — only review records are removed. Undo is available for 10 seconds.',
 		'dialog.clearAll': 'Clear all and exit review',
 		'dialog.clearDoneOnly': 'Clear "{done}" marks only (keep pending & comments)',
+		'dialog.clearDoneOnlyMulti': 'Clear completed marks only (keep pending & comments)',
 
 		// Pending Markdown export
 		'export.title': '## {name} · Review summary',
@@ -248,6 +252,8 @@ const NR_I18N = {
 		'notice.cursorNotOnBlock': 'Cursor is not on a markable block',
 		'notice.reloaded': 'Review marks reloaded',
 		'notice.minOneStatus': 'Keep at least one status',
+		'notice.minOneDoneStatus': 'Keep at least one "Counts as done" status to track progress',
+		'notice.noMarkedYet': 'No marked blocks or passages in this note yet',
 
 		// Settings
 		'settings.intro': 'All marks and comments are stored separately without modifying your notes.',
@@ -283,6 +289,7 @@ const NR_I18N = {
 		'settings.headingToolbar': 'Toolbar & panels',
 		'settings.topbarToolsName': 'Topbar action buttons',
 		'settings.topbarToolsDesc': 'Choose which action icons appear on the right side of the review bar. Hidden actions remain available in the command palette and hotkeys.',
+		'settings.toolFurthest': 'Jump to furthest',
 		'settings.toolDim': 'Dim completed',
 		'settings.toolAuto': 'Auto-mark',
 		'settings.toolMarkRest': 'Mark remaining',
@@ -305,8 +312,9 @@ const NR_I18N = {
 		'settings.memoPosBottomLeft': 'Bottom left',
 		'settings.memoPosCustom': 'Remember dragged position (defaults to top right)',
 		'settings.headingReview': 'Margin & review',
-		'settings.autoIssueName': 'Auto-mark block as "{label}" when adding a note',
-		'settings.autoIssueDesc': 'When writing a note on an unmarked or completed block, assign "{label}" automatically.',
+		'settings.autoNoteStatusName': 'Auto-mark status when adding a note',
+		'settings.autoNoteStatusDesc': 'Assigned automatically when writing a note on an unmarked or completed block. Existing pending statuses are kept.',
+		'settings.autoNoteStatusNone': 'Do not auto-mark',
 		'settings.dimOpacityName': 'Completed block opacity',
 		'settings.dimOpacityDesc': 'Opacity (%) when dimming completed blocks. Hovering or editing restores full contrast. Default: 60%.',
 		'settings.gutterAlignName': 'Gutter dot alignment',
@@ -359,6 +367,7 @@ const NR_I18N = {
 		'cmd.jumpNextUnreviewed': 'Jump to next unmarked block',
 		'cmd.jumpPrevUnreviewed': 'Jump to previous unmarked block',
 		'cmd.jumpNextActionable': 'Jump to next pending item',
+		'cmd.jumpFurthestMarked': 'Jump to furthest marked position (resume reading)',
 		'cmd.toggleDim': 'Toggle dimming completed blocks',
 		'cmd.toggleDrawer': 'Toggle review summary drawer',
 		'cmd.clearAll': 'Clear all review marks in current note',
@@ -382,6 +391,7 @@ const NR_I18N = {
 		'common.note': '备注',
 		'common.fallbackNoteName': '当前笔记',
 		'common.statusFallback': '状态',
+		'common.removedStatus': '已移除状态',
 		'common.noSection': '无章节',
 
 		// 默认状态
@@ -447,6 +457,8 @@ const NR_I18N = {
 		'topbar.unmarked': '未标记',
 		'topbar.comments': '批注',
 		'topbar.chipAria': '{label} {count}，点击跳转到下一处',
+		'topbar.furthest': '跳到最远已标记位置（继续阅读）',
+		'topbar.furthestEmpty': '暂无已标记段落',
 		'topbar.dimOff': '关闭「弱化已读」',
 		'topbar.dimOn': '弱化已完成段落',
 		'topbar.autoOff': '关闭「随阅读自动标记」',
@@ -511,6 +523,7 @@ const NR_I18N = {
 		'dialog.clearNote': '清除后不修改笔记正文，仅移除审阅记录。10 秒内可撤销。',
 		'dialog.clearAll': '清除全部并退出审阅',
 		'dialog.clearDoneOnly': '仅清除「{done}」标记（保留待处理与批注）',
+		'dialog.clearDoneOnlyMulti': '仅清除已完成标记（保留待处理与批注）',
 
 		// 导出清单
 		'export.title': '## {name} · 审阅汇总',
@@ -558,6 +571,8 @@ const NR_I18N = {
 		'notice.cursorNotOnBlock': '光标不在可标记的段落上',
 		'notice.reloaded': '已重新载入审阅标记',
 		'notice.minOneStatus': '至少保留一个状态类别',
+		'notice.minOneDoneStatus': '至少保留一个「计入进度」状态以统计完成度',
+		'notice.noMarkedYet': '当前笔记还没有已标记的内容',
 
 		// 设置页
 		'settings.intro': '所有标记与批注均独立保存，不修改笔记正文。',
@@ -593,6 +608,7 @@ const NR_I18N = {
 		'settings.headingToolbar': '顶栏与面板',
 		'settings.topbarToolsName': '顶栏功能按钮',
 		'settings.topbarToolsDesc': '勾选要在审阅条右侧显示的功能按钮。隐藏后仍可通过命令面板或快捷键调用。',
+		'settings.toolFurthest': '继续上次进度',
 		'settings.toolDim': '弱化已完成',
 		'settings.toolAuto': '随阅读标记',
 		'settings.toolMarkRest': '标完剩余',
@@ -615,8 +631,9 @@ const NR_I18N = {
 		'settings.memoPosBottomLeft': '左下角',
 		'settings.memoPosCustom': '跟随上次拖动位置（默认右上角）',
 		'settings.headingReview': '页边与审阅体验',
-		'settings.autoIssueName': '写段落备注时自动标为「{label}」',
-		'settings.autoIssueDesc': '给未标记或已完成段落写备注时，自动设为「{label}」方便稍后跟进。',
+		'settings.autoNoteStatusName': '写段落备注时自动标记为',
+		'settings.autoNoteStatusDesc': '给未标记或已完成段落写备注时自动设为该状态；已是其他未完成状态时保持不变。',
+		'settings.autoNoteStatusNone': '不自动标记',
 		'settings.dimOpacityName': '已完成段落不透明度',
 		'settings.dimOpacityDesc': '开启「弱化已完成」时的不透明度（%），鼠标移入或编辑该段自动恢复清晰。默认 60%。',
 		'settings.gutterAlignName': '左侧圆点对齐方式',
@@ -669,6 +686,7 @@ const NR_I18N = {
 		'cmd.jumpNextUnreviewed': '跳转到下一处未审阅段落',
 		'cmd.jumpPrevUnreviewed': '跳转到上一处未审阅段落',
 		'cmd.jumpNextActionable': '跳转到下一处待处理项',
+		'cmd.jumpFurthestMarked': '跳到最远已标记位置（继续阅读）',
 		'cmd.toggleDim': '切换「弱化已确认段落」',
 		'cmd.toggleDrawer': '展开/收起审阅问题汇总面板',
 		'cmd.clearAll': '清除当前笔记所有审阅标记',

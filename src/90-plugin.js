@@ -143,7 +143,26 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 						countsAsDone: !!s.countsAsDone,
 				  }))
 				: nrDefaultStatusesForLocale(nrGetLocale());
-		if (typeof merged.autoIssueOnNote !== 'boolean') merged.autoIssueOnNote = true;
+		if (merged.statuses.length > 0 && !merged.statuses.some((s) => s.countsAsDone)) {
+			merged.statuses[0].countsAsDone = true;
+		}
+		const nonDoneFallback =
+			merged.statuses.find((s) => s.id === 'issue' && !s.countsAsDone) ||
+			merged.statuses.filter((s) => !s.countsAsDone).pop() ||
+			null;
+		if (typeof raw.autoNoteStatusId === 'string') {
+			if (raw.autoNoteStatusId === '') {
+				merged.autoNoteStatusId = '';
+			} else if (merged.statuses.some((s) => s.id === raw.autoNoteStatusId && !s.countsAsDone)) {
+				merged.autoNoteStatusId = raw.autoNoteStatusId;
+			} else {
+				merged.autoNoteStatusId = nonDoneFallback ? nonDoneFallback.id : '';
+			}
+		} else {
+			if (raw.autoIssueOnNote === false) merged.autoNoteStatusId = '';
+			else merged.autoNoteStatusId = nonDoneFallback ? nonDoneFallback.id : '';
+		}
+		delete merged.autoIssueOnNote;
 		if (typeof merged.dimOpacity !== 'number') merged.dimOpacity = 0.6;
 		// 旧版本默认值是 0.48（一个不好理解的档位）；未改过设置的用户一次性迁到 0.6
 		if (!raw.rev && merged.dimOpacity === 0.48) merged.dimOpacity = 0.6;
@@ -234,6 +253,13 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 	async saveSettings() {
 		this._statusSig = null;
 		await this.saveData(this.settings);
+		if (
+			this._commandsRegistered &&
+			typeof this.addCommand === 'function' &&
+			typeof this.removeCommand === 'function'
+		) {
+			this.syncStatusCommands();
+		}
 		this.syncAllViews();
 	}
 
@@ -244,28 +270,56 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 	}
 
 	doneStatusId() {
-		const list = this.settings.statuses;
+		const list = this.settings.statuses || [];
 		const done = list.find((s) => s.countsAsDone);
-		return (done || list[0] || {}).id || null;
+		return done ? done.id : null;
 	}
 
-	/**
-	 * 「需要跟进」的默认状态：优先沿用内置 id 'issue'，
-	 * 否则取状态列表里最后一个非完成态（没有则返回 null）。
-	 */
 	/** 完成态的显示名，用于圆点 tooltip / 弹窗等文案 */
 	doneStatusLabel() {
 		const status = nrStatusById(this.settings.statuses, this.doneStatusId());
 		return status ? status.label : nrT('status.confirmed');
 	}
 
+	/**
+	 * 默认的「待跟进」非完成态：
+	 * 1) 优先取用户指定的 autoNoteStatusId（前提是仍存在且未计入完成）；
+	 * 2) 否则优先内置 id 'issue'（前提是未计入完成）；
+	 * 3) 否则取最后一个未计入完成的状态（全为完成态则返回 null）。
+	 */
 	issueStatusId() {
 		const list = this.settings.statuses || [];
-		const explicit = list.find((s) => s.id === 'issue');
+		const chosen = typeof this.settings.autoNoteStatusId === 'string' ? this.settings.autoNoteStatusId : '';
+		if (chosen && list.some((s) => s.id === chosen && !s.countsAsDone)) return chosen;
+		const explicit = list.find((s) => s.id === 'issue' && !s.countsAsDone);
 		if (explicit) return explicit.id;
 		const notDone = list.filter((s) => !s.countsAsDone);
 		if (notDone.length) return notDone[notDone.length - 1].id;
 		return null;
+	}
+
+	/** 写段落备注时自动赋予的状态 id；用户显式选了「不自动标记」则返回 null */
+	autoNoteStatusId() {
+		const list = this.settings.statuses || [];
+		if (typeof this.settings.autoNoteStatusId === 'string') {
+			if (!this.settings.autoNoteStatusId) return null;
+			return list.some((s) => s.id === this.settings.autoNoteStatusId && !s.countsAsDone)
+				? this.settings.autoNoteStatusId
+				: null;
+		}
+		// 兼容旧结构（例如单测 harness 未显式设置 autoNoteStatusId）
+		if (this.settings.autoIssueOnNote === false) return null;
+		return this.issueStatusId();
+	}
+
+	/** 当状态被删除或改勾选「计入完成」后，自动把失效的 autoNoteStatusId 迁回可用非完成态或关闭 */
+	reconcileAutoNoteStatus() {
+		const list = this.settings.statuses || [];
+		const cur = this.settings.autoNoteStatusId;
+		if (typeof cur !== 'string' || !cur) return;
+		if (!list.some((s) => s.id === cur && !s.countsAsDone)) {
+			this.settings.autoNoteStatusId = this.issueStatusId() || '';
+		}
 	}
 
 	/** Obsidian 是否开启了原生行号 */
@@ -739,26 +793,31 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			existing.note = trimmed;
 			existing.resolved = false;
 			existing.updatedAt = Date.now();
-			if (!existing.statusId && this.settings.autoIssueOnNote) {
+			const targetId = this.autoNoteStatusId();
+			if (targetId && existing._nodeIndex >= 0) {
 				const eff = value.effective[existing._nodeIndex];
-				const issueId = this.issueStatusId();
 				// 当前已是任意非完成态（用户自定义的「待定 / 核对 / 存疑」…）就不再覆盖
-				const alreadyActionable = eff.statusId && !nrIsDoneStatus(value.statuses, eff.statusId);
-				if (issueId && !alreadyActionable) existing.statusId = issueId;
+				const alreadyActionable = !!(
+					eff &&
+					eff.statusId &&
+					!nrIsDoneStatus(value.statuses, eff.statusId)
+				);
+				if (!alreadyActionable) existing.statusId = targetId;
 			}
 		} else {
 			if (nodeIndex < 0 || nodeIndex >= value.nodes.length) return;
 			const node = value.nodes[nodeIndex];
 			const mark = this.makeBlockMark(node, null);
 			mark.note = trimmed;
-			if (this.settings.autoIssueOnNote) {
+			const targetId = this.autoNoteStatusId();
+			if (targetId) {
 				const eff = value.effective[nodeIndex];
 				const alreadyActionable = !!(
 					eff &&
 					eff.statusId &&
 					!nrIsDoneStatus(value.statuses, eff.statusId)
 				);
-				if (!alreadyActionable) mark.statusId = this.issueStatusId();
+				if (!alreadyActionable) mark.statusId = targetId;
 			}
 			marks.push(mark);
 		}
@@ -1329,7 +1388,19 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			}
 		} else {
 			for (let i = 0; i < value.nodes.length; i++) {
-				if (value.effective[i].statusId !== kind) continue;
+				const eff = value.effective[i];
+				if (!eff || eff.statusId !== kind) continue;
+				// 跳过同状态继承的子孙节点，点击胶囊时按块级区块逐处跳转
+				const parentIdx = value.nodes[i].parentIndex;
+				if (
+					eff.source === 'inherited' &&
+					parentIdx !== null &&
+					parentIdx !== undefined &&
+					value.effective[parentIdx] &&
+					value.effective[parentIdx].statusId === kind
+				) {
+					continue;
+				}
 				targets.push({ from: value.nodes[i].from, to: value.nodes[i].to });
 			}
 		}
@@ -1343,6 +1414,20 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		targets.sort((a, b) => a.from - b.from);
 		const next = targets.find((t) => t.from > head) || targets[0];
 		this.pulseRange(view, next.from, next.to);
+	}
+
+	/** 跳转到整篇笔记最远的已标记位置（继续上次阅读进度） */
+	jumpToFurthestMarked(viewOrCm) {
+		const view = this.resolveMarkdownView(viewOrCm);
+		if (!view) return;
+		const value = nrViewState(view);
+		if (!value) return;
+		const target = nrFindFurthestMarkedRange(value);
+		if (!target) {
+			new Notice(nrT('notice.noMarkedYet'));
+			return;
+		}
+		this.pulseRange(view, target.from, target.to);
 	}
 
 	jumpToNextActionable(view) {
@@ -1994,7 +2079,10 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 
 	handleGutterClick(view, nodeIndex) {
 		const doneId = this.doneStatusId();
-		if (!doneId) return;
+		if (!doneId) {
+			new Notice(nrT('notice.noDoneStatus'));
+			return;
+		}
 		this.setBlockStatus(view, nodeIndex, doneId);
 	}
 
@@ -2056,6 +2144,38 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		return view && view.file ? view.file.basename : nrT('common.fallbackNoteName');
 	}
 
+	/** 按当前状态数量动态同步打标命令（前 3 个保留历史 ID，第 4 个起用 mark-block-slot-N） */
+	syncStatusCommands() {
+		if (!this._makeMarkSlotCallback || typeof this.addCommand !== 'function') return;
+		const statuses = Array.isArray(this.settings.statuses) ? this.settings.statuses : [];
+		const sig = [nrGetLocale(), ...statuses.map((s) => `${s.id}:${s.label}`)].join('|');
+		if (this._statusCmdSig === sig) return;
+		const legacySlotIds = ['mark-block-confirmed', 'mark-block-pending', 'mark-block-issue'];
+		if (Array.isArray(this._statusCmdIds) && typeof this.removeCommand === 'function') {
+			for (const oldId of this._statusCmdIds) {
+				try {
+					this.removeCommand(oldId);
+				} catch (e) {
+					/* 旧命令不存在时忽略 */
+				}
+			}
+		}
+		const nextIds = [];
+		for (let i = 0; i < statuses.length; i++) {
+			const status = statuses[i];
+			const id = i < legacySlotIds.length ? legacySlotIds[i] : `mark-block-slot-${i + 1}`;
+			const label = status && status.label ? status.label : nrT('cmd.markSlotFallback', { n: i + 1 });
+			this.addCommand({
+				id,
+				name: nrT('cmd.markSlot', { label }),
+				callback: this._makeMarkSlotCallback(i),
+			});
+			nextIds.push(id);
+		}
+		this._statusCmdIds = nextIds;
+		this._statusCmdSig = sig;
+	}
+
 	registerCommands() {
 		const withView = (fn) => async () => {
 			const view = this.app.workspace.getActiveViewOfType(NrMarkdownView);
@@ -2077,13 +2197,7 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 				await fn(view);
 			});
 
-		// 命令名跟随用户自定义的状态名称（注册时取一次，改状态名后重载插件即更新）
-		const statusName = (index) => {
-			const status = this.settings.statuses[index];
-			return status && status.label ? status.label : nrT('cmd.markSlotFallback', { n: index + 1 });
-		};
-
-		const markByIndex = (index) =>
+		this._makeMarkSlotCallback = (index) =>
 			withSourceView(async (view) => {
 				const status = this.settings.statuses[index];
 				if (!status) {
@@ -2105,23 +2219,8 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			callback: withView((view) => this.toggleReviewMode(view)),
 		});
 
-		this.addCommand({
-			id: 'mark-block-confirmed',
-			name: nrT('cmd.markSlot', { label: statusName(0) }),
-			callback: markByIndex(0),
-		});
-
-		this.addCommand({
-			id: 'mark-block-pending',
-			name: nrT('cmd.markSlot', { label: statusName(1) }),
-			callback: markByIndex(1),
-		});
-
-		this.addCommand({
-			id: 'mark-block-issue',
-			name: nrT('cmd.markSlot', { label: statusName(2) }),
-			callback: markByIndex(2),
-		});
+		this._commandsRegistered = true;
+		this.syncStatusCommands();
 
 		this.addCommand({
 			id: 'edit-block-note',
@@ -2182,6 +2281,12 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			id: 'jump-next-actionable',
 			name: nrT('cmd.jumpNextActionable'),
 			callback: withSourceView((view) => this.jumpToNextActionable(view)),
+		});
+
+		this.addCommand({
+			id: 'jump-furthest-marked',
+			name: nrT('cmd.jumpFurthestMarked'),
+			callback: withSourceView((view) => this.jumpToFurthestMarked(view)),
 		});
 
 		this.addCommand({

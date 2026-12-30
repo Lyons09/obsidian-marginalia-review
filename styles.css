@@ -229,6 +229,7 @@ button.nr-btn:active {
 	min-height: 0;
 }
 
+.workspace-leaf-content[data-type='markdown'] > .view-content.nr-shell-on.nr-drawer-open,
 .view-content.nr-shell-on.nr-drawer-open {
 	grid-template-columns: minmax(0, 1fr) var(--nr-drawer-width, 250px);
 }
@@ -822,12 +823,10 @@ body.is-mobile .cm-editor.nr-on .cm-gutter.nr-gutter .nr-dot {
 
 .nr-inline--bold {
 	font-weight: 700;
-	color: var(--nr-inline-color);
 	color: color-mix(in srgb, var(--nr-inline-color) 72%, var(--text-normal));
 }
 
 .theme-dark .nr-inline--bold {
-	color: var(--nr-inline-color);
 	color: color-mix(in srgb, var(--nr-inline-color) 86%, var(--text-normal));
 }
 
@@ -1384,7 +1383,6 @@ body .nr-sel-toolbar button.nr-sel-color.is-active {
 	min-width: 280px;
 	min-height: 180px;
 	max-width: min(720px, calc(100vw - 16px));
-	max-height: min(640px, calc(100vh - 16px));
 	max-height: min(640px, calc(100dvh - 16px - env(safe-area-inset-bottom, 0px)));
 }
 
@@ -1732,6 +1730,7 @@ button.nr-btn.nr-btn--wide {
 }
 
 /* 窄屏 / 移动端：抽屉覆盖在正文之上，不再挤压编辑区 */
+.workspace-leaf-content[data-type='markdown'] > .view-content.nr-shell-on.nr-drawer-overlay.nr-drawer-open,
 .view-content.nr-shell-on.nr-drawer-overlay.nr-drawer-open {
 	grid-template-columns: minmax(0, 1fr);
 }

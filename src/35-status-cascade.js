@@ -256,3 +256,37 @@ function nrPickDwellReady(visible, since, now, needMs) {
 	for (const [k, v] of next) since.set(k, v);
 	return ready;
 }
+
+/**
+ * 找到文档中最远的已标记范围（用于「继续上次进度」）。
+ * 覆盖：有有效状态（含继承）或非空备注的块，以及未失锚的行内标记。
+ * @returns {{from:number, to:number}|null}
+ */
+function nrFindFurthestMarkedRange(value) {
+	if (!value) return null;
+	let best = null;
+	const consider = (from, to) => {
+		if (typeof from !== 'number' || typeof to !== 'number') return;
+		if (!best || from > best.from || (from === best.from && to > best.to)) {
+			best = { from, to };
+		}
+	};
+	const nodes = Array.isArray(value.nodes) ? value.nodes : [];
+	const effective = Array.isArray(value.effective) ? value.effective : [];
+	const explicitMap = value.explicitMap instanceof Map ? value.explicitMap : null;
+	for (let i = 0; i < nodes.length; i++) {
+		const node = nodes[i];
+		if (!node) continue;
+		const eff = effective[i];
+		const mark = explicitMap ? explicitMap.get(i) : null;
+		const hasStatus = !!(eff && eff.statusId);
+		const hasNote = !!(mark && String(mark.note || '').trim());
+		if (hasStatus || hasNote) consider(node.from, node.to);
+	}
+	for (const mark of value.inlineMarks || []) {
+		if (!mark || mark.isOrphaned) continue;
+		if (typeof mark._from !== 'number' || typeof mark._to !== 'number') continue;
+		consider(mark._from, mark._to);
+	}
+	return best;
+}

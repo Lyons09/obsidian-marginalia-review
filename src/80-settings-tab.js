@@ -14,6 +14,7 @@ class NrSettingsTab extends PluginSettingTab {
 
 	display() {
 		const { containerEl } = this;
+		const prevScroll = containerEl.scrollTop || 0;
 		containerEl.empty();
 		containerEl.addClass('nr-settings');
 		const doc = containerEl.ownerDocument || document;
@@ -153,18 +154,18 @@ class NrSettingsTab extends PluginSettingTab {
 		// 3. 页边与审阅体验
 		new Setting(containerEl).setName(nrT('settings.headingReview')).setHeading();
 
-		const targetIssue = nrStatusById(this.plugin.settings.statuses, this.plugin.issueStatusId());
-		const issueLabel = targetIssue && targetIssue.label ? targetIssue.label : nrT('status.issue');
-
+		this._autoNoteDropdown = null;
 		new Setting(containerEl)
-			.setName(nrT('settings.autoIssueName', { label: issueLabel }))
-			.setDesc(nrT('settings.autoIssueDesc', { label: issueLabel }))
-			.addToggle((toggle) =>
-				toggle.setValue(this.plugin.settings.autoIssueOnNote !== false).onChange(async (value) => {
-					this.plugin.settings.autoIssueOnNote = value;
+			.setName(nrT('settings.autoNoteStatusName'))
+			.setDesc(nrT('settings.autoNoteStatusDesc'))
+			.addDropdown((dropdown) => {
+				this._autoNoteDropdown = dropdown;
+				this.populateAutoNoteDropdown();
+				dropdown.onChange(async (value) => {
+					this.plugin.settings.autoNoteStatusId = value || '';
 					await this.plugin.saveSettings();
-				})
-			);
+				});
+			});
 
 		new Setting(containerEl)
 			.setName(nrT('settings.dimOpacityName'))
@@ -326,7 +327,8 @@ class NrSettingsTab extends PluginSettingTab {
 		});
 		agentSetting.controlEl.appendChild(copyAiBtn);
 
-		if (this.plugin._focusAiPromptOnOpen) {
+		const focusingAiPrompt = !!this.plugin._focusAiPromptOnOpen;
+		if (focusingAiPrompt) {
 			this.plugin._focusAiPromptOnOpen = false;
 			const win = nrGetDomEnv(containerEl).win;
 			const focusPrompt = () => {
@@ -375,9 +377,41 @@ class NrSettingsTab extends PluginSettingTab {
 		const firstStatusLabel = firstStatus && firstStatus.label ? firstStatus.label : nrT('status.confirmed');
 		const cmdList = containerEl.createDiv({ cls: 'nr-settings-cmd-list' });
 		cmdList.createEl('div', { cls: 'nr-settings-cmd', text: nrT('settings.cmdHint1') });
-		cmdList.createEl('div', { cls: 'nr-settings-cmd', text: nrT('settings.cmdHint2', { label: firstStatusLabel }) });
+		this._cmdHint2El = cmdList.createEl('div', { cls: 'nr-settings-cmd', text: nrT('settings.cmdHint2', { label: firstStatusLabel }) });
 		cmdList.createEl('div', { cls: 'nr-settings-cmd', text: nrT('settings.cmdHint3') });
 		cmdList.createEl('div', { cls: 'nr-settings-cmd', text: nrT('settings.cmdHint4') });
+
+		if (prevScroll > 0 && !focusingAiPrompt) {
+			containerEl.scrollTop = prevScroll;
+		}
+	}
+
+	/** 填充「写段落备注时自动标记为」下拉框（不自动标记 + 所有非完成态） */
+	populateAutoNoteDropdown() {
+		const dropdown = this._autoNoteDropdown;
+		if (!dropdown) return;
+		const selectEl = dropdown.selectEl;
+		if (selectEl) {
+			if (selectEl.options) selectEl.options.length = 0;
+			else selectEl.textContent = '';
+		}
+		dropdown.addOption('', nrT('settings.autoNoteStatusNone'));
+		for (const s of this.plugin.settings.statuses || []) {
+			if (s.countsAsDone) continue;
+			dropdown.addOption(s.id, s.label);
+		}
+		const cur = this.plugin.autoNoteStatusId() || '';
+		dropdown.setValue(cur);
+	}
+
+	/** 状态改名或切换「计入进度」后，原地同步页面下方的依赖文案与下拉选项 */
+	refreshDependentSettings() {
+		this.populateAutoNoteDropdown();
+		if (this._cmdHint2El) {
+			const firstStatus = this.plugin.settings.statuses && this.plugin.settings.statuses[0];
+			const firstStatusLabel = firstStatus && firstStatus.label ? firstStatus.label : nrT('status.confirmed');
+			this._cmdHint2El.textContent = nrT('settings.cmdHint2', { label: firstStatusLabel });
+		}
 	}
 
 	/** 「圆点与右侧内容的间距」说明：圆点紧邻行号时说明作用于行号 */
@@ -403,12 +437,14 @@ class NrSettingsTab extends PluginSettingTab {
 				this.plugin.settings.exportOptions && Array.isArray(this.plugin.settings.exportOptions.includeStatusIds)
 					? this.plugin.settings.exportOptions.includeStatusIds.slice()
 					: [];
+			const prevAutoNoteStatusId = this.plugin.settings.autoNoteStatusId;
 			this.plugin.settings.statuses = nrDefaultStatusesForLocale(nrGetLocale());
 			if (this.plugin.settings.exportOptions && Array.isArray(this.plugin.settings.exportOptions.includeStatusIds)) {
 				const validIds = new Set(this.plugin.settings.statuses.map((s) => s.id));
 				this.plugin.settings.exportOptions.includeStatusIds =
 					this.plugin.settings.exportOptions.includeStatusIds.filter((id) => validIds.has(id));
 			}
+			this.plugin.reconcileAutoNoteStatus();
 			await this.plugin.saveSettings();
 			this.plugin.refreshAllViews();
 			this.display();
@@ -417,6 +453,7 @@ class NrSettingsTab extends PluginSettingTab {
 				nrT('notice.undoBtn'),
 				async () => {
 					this.plugin.settings.statuses = prev;
+					this.plugin.settings.autoNoteStatusId = prevAutoNoteStatusId;
 					if (this.plugin.settings.exportOptions && Array.isArray(this.plugin.settings.exportOptions.includeStatusIds)) {
 						this.plugin.settings.exportOptions.includeStatusIds = prevExportIds;
 					}
@@ -472,6 +509,7 @@ class NrSettingsTab extends PluginSettingTab {
 				status.label = label.value.trim() || status.id;
 				await this.plugin.saveSettings();
 				this.plugin.refreshAllViews();
+				this.refreshDependentSettings();
 			});
 
 			const color = row.createEl('input', { type: 'color', cls: 'nr-settings-color' });
@@ -539,9 +577,16 @@ class NrSettingsTab extends PluginSettingTab {
 			const done = doneWrap.createEl('input', { type: 'checkbox' });
 			done.checked = !!status.countsAsDone;
 			done.addEventListener('change', async () => {
+				if (!done.checked && !statuses.some((s) => s !== status && s.countsAsDone)) {
+					done.checked = true;
+					new Notice(nrT('notice.minOneDoneStatus'));
+					return;
+				}
 				status.countsAsDone = done.checked;
+				this.plugin.reconcileAutoNoteStatus();
 				await this.plugin.saveSettings();
 				this.plugin.refreshAllViews();
+				this.refreshDependentSettings();
 			});
 			doneWrap.createEl('span', { text: nrT('settings.countsAsDone') });
 
@@ -592,6 +637,10 @@ class NrSettingsTab extends PluginSettingTab {
 					new Notice(nrT('notice.minOneStatus'));
 					return;
 				}
+				if (status.countsAsDone && !this.plugin.settings.statuses.some((s) => s !== status && s.countsAsDone)) {
+					new Notice(nrT('notice.minOneDoneStatus'));
+					return;
+				}
 				const removed = this.plugin.settings.statuses.splice(index, 1);
 				const removedId = removed[0] && removed[0].id;
 				if (
@@ -602,6 +651,7 @@ class NrSettingsTab extends PluginSettingTab {
 					this.plugin.settings.exportOptions.includeStatusIds =
 						this.plugin.settings.exportOptions.includeStatusIds.filter((id) => id !== removedId);
 				}
+				this.plugin.reconcileAutoNoteStatus();
 				await this.plugin.saveSettings();
 				this.plugin.refreshAllViews();
 				this.display();

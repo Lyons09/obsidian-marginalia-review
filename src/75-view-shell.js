@@ -102,7 +102,10 @@ function nrEnsureViewShell(plugin, view) {
 		if (!btn) return;
 		const act = btn.getAttribute('data-act');
 		const filter = btn.getAttribute('data-filter');
-		if (act === 'dim') {
+		if (act === 'furthest') {
+			ev.preventDefault();
+			plugin.jumpToFurthestMarked(view);
+		} else if (act === 'dim') {
 			ev.preventDefault();
 			plugin.toggleDim(view);
 		} else if (act === 'auto') {
@@ -269,6 +272,13 @@ function nrRefreshTopbar(plugin, view, value) {
 		.join(',');
 	const memoText = String(value.noteMemo || '').trim();
 	const memoOpen = nrIsMemoPopoverOpenFor(view.file ? view.file.path : '');
+	const hasMarked =
+		value.marks.some(
+			(m) => m._nodeIndex >= 0 && ((m.statusId && m.statusId !== NR_UNMARKED) || String(m.note || '').trim())
+		) ||
+		value.inlineMarks.some(
+			(m) => !m.isOrphaned && typeof m._from === 'number' && typeof m._to === 'number'
+		);
 	const vis = nrGetTopbarTools(plugin);
 	const toolsSig = NR_TOPBAR_TOOLS.map((t) => (vis[t.id] ? '1' : '0')).join('');
 	const sig = [
@@ -283,6 +293,7 @@ function nrRefreshTopbar(plugin, view, value) {
 		value.dim ? 1 : 0,
 		value.autoMark ? 1 : 0,
 		value.inlineMarks.length,
+		hasMarked ? 1 : 0,
 		nrPathHashHex(memoText),
 		memoOpen ? 1 : 0,
 		shell.drawerOpen ? 1 : 0,
@@ -368,6 +379,22 @@ function nrRefreshTopbar(plugin, view, value) {
 	const tools = doc.createElement('div');
 	tools.className = 'nr-topbar-tools';
 	let normalToolCount = 0;
+
+	if (vis.furthest) {
+		const furthestBtn = nrIconButton(
+			doc,
+			'arrow-down-to-line',
+			hasMarked ? nrT('topbar.furthest') : nrT('topbar.furthestEmpty'),
+			'nr-tool'
+		);
+		furthestBtn.setAttribute('data-act', 'furthest');
+		if (!hasMarked) {
+			furthestBtn.classList.add('is-zero');
+			furthestBtn.disabled = true;
+		}
+		tools.appendChild(furthestBtn);
+		normalToolCount += 1;
+	}
 
 	if (vis.dim) {
 		const dimBtn = nrIconButton(doc, 'eye', value.dim ? nrT('topbar.dimOff') : nrT('topbar.dimOn'), 'nr-tool');
@@ -1017,9 +1044,7 @@ function nrHandleTopbarFilter(plugin, view, filter, btn) {
 		plugin.jumpToNextUnreviewed(view, btn);
 		return;
 	}
-	// 其余胶囊一律是「状态 id」或 'inline'：联动抽屉 + 循环跳转，不写死具体状态
-	const shell = view.__nrShell;
-	if (shell && !shell.drawerOpen) nrToggleDrawer(plugin, view, true);
+	// 其余胶囊统一直接跳转到下一处对应状态/批注，不自动展开汇总抽屉
 	plugin.jumpToNextOfKind(view, filter);
 }
 
@@ -1178,11 +1203,14 @@ function nrOpenClearDialog(plugin, view, anchorEl) {
 	});
 	actions.appendChild(allBtn);
 
-	const doneLabel = plugin.doneStatusLabel();
+	const doneList = value.statuses.filter((s) => s.countsAsDone);
 	const onlyDoneBtn = doc.createElement('button');
 	onlyDoneBtn.className = 'nr-btn nr-btn--ghost nr-btn--wide';
 	onlyDoneBtn.type = 'button';
-	onlyDoneBtn.textContent = nrT('dialog.clearDoneOnly', { done: doneLabel });
+	onlyDoneBtn.textContent =
+		doneList.length === 1
+			? nrT('dialog.clearDoneOnly', { done: doneList[0].label })
+			: nrT('dialog.clearDoneOnlyMulti');
 	onlyDoneBtn.addEventListener('click', (ev) => {
 		ev.preventDefault();
 		ev.stopPropagation();

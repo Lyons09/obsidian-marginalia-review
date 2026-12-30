@@ -75,6 +75,8 @@ const EXPORTS = [
 	'nrPickOutermostUnmarked',
 	'nrIsAutoMarkable',
 	'nrPickDwellReady',
+	'nrStatusById',
+	'nrFindFurthestMarkedRange',
 ];
 
 function loadPure() {
@@ -1247,6 +1249,69 @@ check('已孤立的划词标记在后续输入时保持孤立且不覆盖 select
 	assertEq(collapsed.length, 1);
 	assertEq(collapsed[0].isOrphaned, true, '孤立划词标记不应因文末输入复活');
 	assertEq(collapsed[0].selectedText, 'quantum entanglement');
+});
+
+group('自定义状态回退与最远已标记位置');
+
+check('nrStatusById 对已移除状态返回友好文案而非裸 id', () => {
+	L.nrSetLocale('zh');
+	const zhFallback = L.nrStatusById(L.NR_DEFAULT_STATUSES, 'status_m5k9x2');
+	assertEq(zhFallback.label, '已移除状态');
+	assertEq(zhFallback._removed, true);
+	L.nrSetLocale('en');
+	const enFallback = L.nrStatusById(L.NR_DEFAULT_STATUSES, 'status_m5k9x2');
+	assertEq(enFallback.label, 'Removed status');
+	assertEq(enFallback._removed, true);
+});
+
+check('nrFindFurthestMarkedRange 返回最远的已标记/继承块或未失锚划词', () => {
+	const sample = ['# Title', '', 'First para.', '', 'Second para.', '', 'Third para.'].join('\n');
+	const ns = L.nrParseBlocks(sample);
+	const emptyVal = {
+		nodes: ns,
+		effective: ns.map(() => ({ statusId: null, source: 'none' })),
+		explicitMap: new Map(),
+		inlineMarks: [],
+	};
+	assertEq(L.nrFindFurthestMarkedRange(emptyVal), null);
+
+	// 标题标了确认，所有子节点继承确认 → 最远为 Third para
+	const effAll = ns.map(() => ({ statusId: 'confirmed', source: 'inherited' }));
+	effAll[0] = { statusId: 'confirmed', source: 'explicit' };
+	const furthestAll = L.nrFindFurthestMarkedRange({
+		nodes: ns,
+		effective: effAll,
+		explicitMap: new Map(),
+		inlineMarks: [],
+	});
+	const third = ns.find((n) => n.rawHeadLine === 'Third para.');
+	assertEq(furthestAll.from, third.from);
+	assertEq(furthestAll.to, third.to);
+
+	// 若最后一段显式取消（statusId=null），应回退到 Second para
+	effAll[third.index] = { statusId: null, source: 'explicit' };
+	const second = ns.find((n) => n.rawHeadLine === 'Second para.');
+	const furthestSecond = L.nrFindFurthestMarkedRange({
+		nodes: ns,
+		effective: effAll,
+		explicitMap: new Map(),
+		inlineMarks: [],
+	});
+	assertEq(furthestSecond.from, second.from);
+
+	// 行内标记比块更靠后时优先命中行内标记（失锚行内忽略）
+	const inlinePos = sample.indexOf('Third');
+	const furthestInline = L.nrFindFurthestMarkedRange({
+		nodes: ns,
+		effective: effAll,
+		explicitMap: new Map(),
+		inlineMarks: [
+			{ isOrphaned: false, _from: inlinePos, _to: inlinePos + 5 },
+			{ isOrphaned: true, _from: sample.length - 1, _to: sample.length },
+		],
+	});
+	assertEq(furthestInline.from, inlinePos);
+	assertEq(furthestInline.to, inlinePos + 5);
 });
 
 /* ==========================================================================

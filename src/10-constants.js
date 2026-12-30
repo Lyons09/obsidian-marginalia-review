@@ -52,6 +52,7 @@ const NR_INLINE_STYLES = [
 ];
 
 const NR_TOPBAR_TOOLS = [
+	{ id: 'furthest', icon: 'arrow-down-to-line', i18nKey: 'settings.toolFurthest' },
 	{ id: 'dim', icon: 'eye', i18nKey: 'settings.toolDim' },
 	{ id: 'auto', icon: 'book-open-check', i18nKey: 'settings.toolAuto' },
 	{ id: 'markrest', icon: 'check-check', i18nKey: 'settings.toolMarkRest' },
@@ -63,7 +64,7 @@ const NR_TOPBAR_TOOLS = [
 const NR_DEFAULT_SETTINGS = {
 	language: 'auto',
 	statuses: NR_DEFAULT_STATUSES.map((s) => Object.assign({}, s)),
-	autoIssueOnNote: true,
+	autoNoteStatusId: 'issue',
 	/** 「弱化已读」的**不透明度**（CSS opacity）：1 = 与正文一致，0 = 完全淡出 */
 	dimOpacity: 0.6,
 	hoverDelay: 120,
@@ -96,6 +97,7 @@ const NR_DEFAULT_SETTINGS = {
 	},
 	aiPromptTemplate: '',
 	topbarTools: {
+		furthest: true,
 		dim: true,
 		auto: true,
 		markrest: true,
@@ -222,7 +224,8 @@ function nrStatusById(statuses, id) {
 	if (!id || id === NR_UNMARKED) return null;
 	const list = Array.isArray(statuses) && statuses.length ? statuses : NR_DEFAULT_STATUSES;
 	for (const s of list) if (s.id === id) return s;
-	return { id, label: id, color: NR_NEUTRAL_COLOR, icon: 'circle', countsAsDone: false };
+	const fallbackLabel = typeof nrT === 'function' ? nrT('common.removedStatus') : 'Removed status';
+	return { id, label: fallbackLabel, color: NR_NEUTRAL_COLOR, icon: 'circle', countsAsDone: false, _removed: true };
 }
 
 function nrIsDoneStatus(statuses, id) {

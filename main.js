@@ -52,6 +52,7 @@ const NR_INLINE_STYLES = [
 ];
 
 const NR_TOPBAR_TOOLS = [
+	{ id: 'furthest', icon: 'arrow-down-to-line', i18nKey: 'settings.toolFurthest' },
 	{ id: 'dim', icon: 'eye', i18nKey: 'settings.toolDim' },
 	{ id: 'auto', icon: 'book-open-check', i18nKey: 'settings.toolAuto' },
 	{ id: 'markrest', icon: 'check-check', i18nKey: 'settings.toolMarkRest' },
@@ -63,7 +64,7 @@ const NR_TOPBAR_TOOLS = [
 const NR_DEFAULT_SETTINGS = {
 	language: 'auto',
 	statuses: NR_DEFAULT_STATUSES.map((s) => Object.assign({}, s)),
-	autoIssueOnNote: true,
+	autoNoteStatusId: 'issue',
 	/** 「弱化已读」的**不透明度**（CSS opacity）：1 = 与正文一致，0 = 完全淡出 */
 	dimOpacity: 0.6,
 	hoverDelay: 120,
@@ -96,6 +97,7 @@ const NR_DEFAULT_SETTINGS = {
 	},
 	aiPromptTemplate: '',
 	topbarTools: {
+		furthest: true,
 		dim: true,
 		auto: true,
 		markrest: true,
@@ -222,7 +224,8 @@ function nrStatusById(statuses, id) {
 	if (!id || id === NR_UNMARKED) return null;
 	const list = Array.isArray(statuses) && statuses.length ? statuses : NR_DEFAULT_STATUSES;
 	for (const s of list) if (s.id === id) return s;
-	return { id, label: id, color: NR_NEUTRAL_COLOR, icon: 'circle', countsAsDone: false };
+	const fallbackLabel = typeof nrT === 'function' ? nrT('common.removedStatus') : 'Removed status';
+	return { id, label: fallbackLabel, color: NR_NEUTRAL_COLOR, icon: 'circle', countsAsDone: false, _removed: true };
 }
 
 function nrIsDoneStatus(statuses, id) {
@@ -392,6 +395,7 @@ const NR_I18N = {
 		'common.note': 'Note',
 		'common.fallbackNoteName': 'Current note',
 		'common.statusFallback': 'Status',
+		'common.removedStatus': 'Removed status',
 		'common.noSection': 'No section',
 
 		// Default statuses
@@ -457,6 +461,8 @@ const NR_I18N = {
 		'topbar.unmarked': 'Unmarked',
 		'topbar.comments': 'Comments',
 		'topbar.chipAria': '{label}: {count}. Click to jump to next.',
+		'topbar.furthest': 'Jump to furthest marked position (resume reading)',
+		'topbar.furthestEmpty': 'No marked blocks yet',
 		'topbar.dimOff': 'Stop dimming completed blocks',
 		'topbar.dimOn': 'Dim completed blocks',
 		'topbar.autoOff': 'Disable auto-mark while reading',
@@ -521,6 +527,7 @@ const NR_I18N = {
 		'dialog.clearNote': 'This never modifies note text — only review records are removed. Undo is available for 10 seconds.',
 		'dialog.clearAll': 'Clear all and exit review',
 		'dialog.clearDoneOnly': 'Clear "{done}" marks only (keep pending & comments)',
+		'dialog.clearDoneOnlyMulti': 'Clear completed marks only (keep pending & comments)',
 
 		// Pending Markdown export
 		'export.title': '## {name} · Review summary',
@@ -568,6 +575,8 @@ const NR_I18N = {
 		'notice.cursorNotOnBlock': 'Cursor is not on a markable block',
 		'notice.reloaded': 'Review marks reloaded',
 		'notice.minOneStatus': 'Keep at least one status',
+		'notice.minOneDoneStatus': 'Keep at least one "Counts as done" status to track progress',
+		'notice.noMarkedYet': 'No marked blocks or passages in this note yet',
 
 		// Settings
 		'settings.intro': 'All marks and comments are stored separately without modifying your notes.',
@@ -603,6 +612,7 @@ const NR_I18N = {
 		'settings.headingToolbar': 'Toolbar & panels',
 		'settings.topbarToolsName': 'Topbar action buttons',
 		'settings.topbarToolsDesc': 'Choose which action icons appear on the right side of the review bar. Hidden actions remain available in the command palette and hotkeys.',
+		'settings.toolFurthest': 'Jump to furthest',
 		'settings.toolDim': 'Dim completed',
 		'settings.toolAuto': 'Auto-mark',
 		'settings.toolMarkRest': 'Mark remaining',
@@ -625,8 +635,9 @@ const NR_I18N = {
 		'settings.memoPosBottomLeft': 'Bottom left',
 		'settings.memoPosCustom': 'Remember dragged position (defaults to top right)',
 		'settings.headingReview': 'Margin & review',
-		'settings.autoIssueName': 'Auto-mark block as "{label}" when adding a note',
-		'settings.autoIssueDesc': 'When writing a note on an unmarked or completed block, assign "{label}" automatically.',
+		'settings.autoNoteStatusName': 'Auto-mark status when adding a note',
+		'settings.autoNoteStatusDesc': 'Assigned automatically when writing a note on an unmarked or completed block. Existing pending statuses are kept.',
+		'settings.autoNoteStatusNone': 'Do not auto-mark',
 		'settings.dimOpacityName': 'Completed block opacity',
 		'settings.dimOpacityDesc': 'Opacity (%) when dimming completed blocks. Hovering or editing restores full contrast. Default: 60%.',
 		'settings.gutterAlignName': 'Gutter dot alignment',
@@ -679,6 +690,7 @@ const NR_I18N = {
 		'cmd.jumpNextUnreviewed': 'Jump to next unmarked block',
 		'cmd.jumpPrevUnreviewed': 'Jump to previous unmarked block',
 		'cmd.jumpNextActionable': 'Jump to next pending item',
+		'cmd.jumpFurthestMarked': 'Jump to furthest marked position (resume reading)',
 		'cmd.toggleDim': 'Toggle dimming completed blocks',
 		'cmd.toggleDrawer': 'Toggle review summary drawer',
 		'cmd.clearAll': 'Clear all review marks in current note',
@@ -702,6 +714,7 @@ const NR_I18N = {
 		'common.note': '备注',
 		'common.fallbackNoteName': '当前笔记',
 		'common.statusFallback': '状态',
+		'common.removedStatus': '已移除状态',
 		'common.noSection': '无章节',
 
 		// 默认状态
@@ -767,6 +780,8 @@ const NR_I18N = {
 		'topbar.unmarked': '未标记',
 		'topbar.comments': '批注',
 		'topbar.chipAria': '{label} {count}，点击跳转到下一处',
+		'topbar.furthest': '跳到最远已标记位置（继续阅读）',
+		'topbar.furthestEmpty': '暂无已标记段落',
 		'topbar.dimOff': '关闭「弱化已读」',
 		'topbar.dimOn': '弱化已完成段落',
 		'topbar.autoOff': '关闭「随阅读自动标记」',
@@ -831,6 +846,7 @@ const NR_I18N = {
 		'dialog.clearNote': '清除后不修改笔记正文，仅移除审阅记录。10 秒内可撤销。',
 		'dialog.clearAll': '清除全部并退出审阅',
 		'dialog.clearDoneOnly': '仅清除「{done}」标记（保留待处理与批注）',
+		'dialog.clearDoneOnlyMulti': '仅清除已完成标记（保留待处理与批注）',
 
 		// 导出清单
 		'export.title': '## {name} · 审阅汇总',
@@ -878,6 +894,8 @@ const NR_I18N = {
 		'notice.cursorNotOnBlock': '光标不在可标记的段落上',
 		'notice.reloaded': '已重新载入审阅标记',
 		'notice.minOneStatus': '至少保留一个状态类别',
+		'notice.minOneDoneStatus': '至少保留一个「计入进度」状态以统计完成度',
+		'notice.noMarkedYet': '当前笔记还没有已标记的内容',
 
 		// 设置页
 		'settings.intro': '所有标记与批注均独立保存，不修改笔记正文。',
@@ -913,6 +931,7 @@ const NR_I18N = {
 		'settings.headingToolbar': '顶栏与面板',
 		'settings.topbarToolsName': '顶栏功能按钮',
 		'settings.topbarToolsDesc': '勾选要在审阅条右侧显示的功能按钮。隐藏后仍可通过命令面板或快捷键调用。',
+		'settings.toolFurthest': '继续上次进度',
 		'settings.toolDim': '弱化已完成',
 		'settings.toolAuto': '随阅读标记',
 		'settings.toolMarkRest': '标完剩余',
@@ -935,8 +954,9 @@ const NR_I18N = {
 		'settings.memoPosBottomLeft': '左下角',
 		'settings.memoPosCustom': '跟随上次拖动位置（默认右上角）',
 		'settings.headingReview': '页边与审阅体验',
-		'settings.autoIssueName': '写段落备注时自动标为「{label}」',
-		'settings.autoIssueDesc': '给未标记或已完成段落写备注时，自动设为「{label}」方便稍后跟进。',
+		'settings.autoNoteStatusName': '写段落备注时自动标记为',
+		'settings.autoNoteStatusDesc': '给未标记或已完成段落写备注时自动设为该状态；已是其他未完成状态时保持不变。',
+		'settings.autoNoteStatusNone': '不自动标记',
 		'settings.dimOpacityName': '已完成段落不透明度',
 		'settings.dimOpacityDesc': '开启「弱化已完成」时的不透明度（%），鼠标移入或编辑该段自动恢复清晰。默认 60%。',
 		'settings.gutterAlignName': '左侧圆点对齐方式',
@@ -989,6 +1009,7 @@ const NR_I18N = {
 		'cmd.jumpNextUnreviewed': '跳转到下一处未审阅段落',
 		'cmd.jumpPrevUnreviewed': '跳转到上一处未审阅段落',
 		'cmd.jumpNextActionable': '跳转到下一处待处理项',
+		'cmd.jumpFurthestMarked': '跳到最远已标记位置（继续阅读）',
 		'cmd.toggleDim': '切换「弱化已确认段落」',
 		'cmd.toggleDrawer': '展开/收起审阅问题汇总面板',
 		'cmd.clearAll': '清除当前笔记所有审阅标记',
@@ -1975,6 +1996,40 @@ function nrPickDwellReady(visible, since, now, needMs) {
 	since.clear();
 	for (const [k, v] of next) since.set(k, v);
 	return ready;
+}
+
+/**
+ * 找到文档中最远的已标记范围（用于「继续上次进度」）。
+ * 覆盖：有有效状态（含继承）或非空备注的块，以及未失锚的行内标记。
+ * @returns {{from:number, to:number}|null}
+ */
+function nrFindFurthestMarkedRange(value) {
+	if (!value) return null;
+	let best = null;
+	const consider = (from, to) => {
+		if (typeof from !== 'number' || typeof to !== 'number') return;
+		if (!best || from > best.from || (from === best.from && to > best.to)) {
+			best = { from, to };
+		}
+	};
+	const nodes = Array.isArray(value.nodes) ? value.nodes : [];
+	const effective = Array.isArray(value.effective) ? value.effective : [];
+	const explicitMap = value.explicitMap instanceof Map ? value.explicitMap : null;
+	for (let i = 0; i < nodes.length; i++) {
+		const node = nodes[i];
+		if (!node) continue;
+		const eff = effective[i];
+		const mark = explicitMap ? explicitMap.get(i) : null;
+		const hasStatus = !!(eff && eff.statusId);
+		const hasNote = !!(mark && String(mark.note || '').trim());
+		if (hasStatus || hasNote) consider(node.from, node.to);
+	}
+	for (const mark of value.inlineMarks || []) {
+		if (!mark || mark.isOrphaned) continue;
+		if (typeof mark._from !== 'number' || typeof mark._to !== 'number') continue;
+		consider(mark._from, mark._to);
+	}
+	return best;
 }
 
 /* ==========================================================================
@@ -5988,7 +6043,10 @@ function nrEnsureViewShell(plugin, view) {
 		if (!btn) return;
 		const act = btn.getAttribute('data-act');
 		const filter = btn.getAttribute('data-filter');
-		if (act === 'dim') {
+		if (act === 'furthest') {
+			ev.preventDefault();
+			plugin.jumpToFurthestMarked(view);
+		} else if (act === 'dim') {
 			ev.preventDefault();
 			plugin.toggleDim(view);
 		} else if (act === 'auto') {
@@ -6155,6 +6213,13 @@ function nrRefreshTopbar(plugin, view, value) {
 		.join(',');
 	const memoText = String(value.noteMemo || '').trim();
 	const memoOpen = nrIsMemoPopoverOpenFor(view.file ? view.file.path : '');
+	const hasMarked =
+		value.marks.some(
+			(m) => m._nodeIndex >= 0 && ((m.statusId && m.statusId !== NR_UNMARKED) || String(m.note || '').trim())
+		) ||
+		value.inlineMarks.some(
+			(m) => !m.isOrphaned && typeof m._from === 'number' && typeof m._to === 'number'
+		);
 	const vis = nrGetTopbarTools(plugin);
 	const toolsSig = NR_TOPBAR_TOOLS.map((t) => (vis[t.id] ? '1' : '0')).join('');
 	const sig = [
@@ -6169,6 +6234,7 @@ function nrRefreshTopbar(plugin, view, value) {
 		value.dim ? 1 : 0,
 		value.autoMark ? 1 : 0,
 		value.inlineMarks.length,
+		hasMarked ? 1 : 0,
 		nrPathHashHex(memoText),
 		memoOpen ? 1 : 0,
 		shell.drawerOpen ? 1 : 0,
@@ -6254,6 +6320,22 @@ function nrRefreshTopbar(plugin, view, value) {
 	const tools = doc.createElement('div');
 	tools.className = 'nr-topbar-tools';
 	let normalToolCount = 0;
+
+	if (vis.furthest) {
+		const furthestBtn = nrIconButton(
+			doc,
+			'arrow-down-to-line',
+			hasMarked ? nrT('topbar.furthest') : nrT('topbar.furthestEmpty'),
+			'nr-tool'
+		);
+		furthestBtn.setAttribute('data-act', 'furthest');
+		if (!hasMarked) {
+			furthestBtn.classList.add('is-zero');
+			furthestBtn.disabled = true;
+		}
+		tools.appendChild(furthestBtn);
+		normalToolCount += 1;
+	}
 
 	if (vis.dim) {
 		const dimBtn = nrIconButton(doc, 'eye', value.dim ? nrT('topbar.dimOff') : nrT('topbar.dimOn'), 'nr-tool');
@@ -6903,9 +6985,7 @@ function nrHandleTopbarFilter(plugin, view, filter, btn) {
 		plugin.jumpToNextUnreviewed(view, btn);
 		return;
 	}
-	// 其余胶囊一律是「状态 id」或 'inline'：联动抽屉 + 循环跳转，不写死具体状态
-	const shell = view.__nrShell;
-	if (shell && !shell.drawerOpen) nrToggleDrawer(plugin, view, true);
+	// 其余胶囊统一直接跳转到下一处对应状态/批注，不自动展开汇总抽屉
 	plugin.jumpToNextOfKind(view, filter);
 }
 
@@ -7064,11 +7144,14 @@ function nrOpenClearDialog(plugin, view, anchorEl) {
 	});
 	actions.appendChild(allBtn);
 
-	const doneLabel = plugin.doneStatusLabel();
+	const doneList = value.statuses.filter((s) => s.countsAsDone);
 	const onlyDoneBtn = doc.createElement('button');
 	onlyDoneBtn.className = 'nr-btn nr-btn--ghost nr-btn--wide';
 	onlyDoneBtn.type = 'button';
-	onlyDoneBtn.textContent = nrT('dialog.clearDoneOnly', { done: doneLabel });
+	onlyDoneBtn.textContent =
+		doneList.length === 1
+			? nrT('dialog.clearDoneOnly', { done: doneList[0].label })
+			: nrT('dialog.clearDoneOnlyMulti');
 	onlyDoneBtn.addEventListener('click', (ev) => {
 		ev.preventDefault();
 		ev.stopPropagation();
@@ -7677,6 +7760,7 @@ class NrSettingsTab extends PluginSettingTab {
 
 	display() {
 		const { containerEl } = this;
+		const prevScroll = containerEl.scrollTop || 0;
 		containerEl.empty();
 		containerEl.addClass('nr-settings');
 		const doc = containerEl.ownerDocument || document;
@@ -7816,18 +7900,18 @@ class NrSettingsTab extends PluginSettingTab {
 		// 3. 页边与审阅体验
 		new Setting(containerEl).setName(nrT('settings.headingReview')).setHeading();
 
-		const targetIssue = nrStatusById(this.plugin.settings.statuses, this.plugin.issueStatusId());
-		const issueLabel = targetIssue && targetIssue.label ? targetIssue.label : nrT('status.issue');
-
+		this._autoNoteDropdown = null;
 		new Setting(containerEl)
-			.setName(nrT('settings.autoIssueName', { label: issueLabel }))
-			.setDesc(nrT('settings.autoIssueDesc', { label: issueLabel }))
-			.addToggle((toggle) =>
-				toggle.setValue(this.plugin.settings.autoIssueOnNote !== false).onChange(async (value) => {
-					this.plugin.settings.autoIssueOnNote = value;
+			.setName(nrT('settings.autoNoteStatusName'))
+			.setDesc(nrT('settings.autoNoteStatusDesc'))
+			.addDropdown((dropdown) => {
+				this._autoNoteDropdown = dropdown;
+				this.populateAutoNoteDropdown();
+				dropdown.onChange(async (value) => {
+					this.plugin.settings.autoNoteStatusId = value || '';
 					await this.plugin.saveSettings();
-				})
-			);
+				});
+			});
 
 		new Setting(containerEl)
 			.setName(nrT('settings.dimOpacityName'))
@@ -7989,7 +8073,8 @@ class NrSettingsTab extends PluginSettingTab {
 		});
 		agentSetting.controlEl.appendChild(copyAiBtn);
 
-		if (this.plugin._focusAiPromptOnOpen) {
+		const focusingAiPrompt = !!this.plugin._focusAiPromptOnOpen;
+		if (focusingAiPrompt) {
 			this.plugin._focusAiPromptOnOpen = false;
 			const win = nrGetDomEnv(containerEl).win;
 			const focusPrompt = () => {
@@ -8038,9 +8123,41 @@ class NrSettingsTab extends PluginSettingTab {
 		const firstStatusLabel = firstStatus && firstStatus.label ? firstStatus.label : nrT('status.confirmed');
 		const cmdList = containerEl.createDiv({ cls: 'nr-settings-cmd-list' });
 		cmdList.createEl('div', { cls: 'nr-settings-cmd', text: nrT('settings.cmdHint1') });
-		cmdList.createEl('div', { cls: 'nr-settings-cmd', text: nrT('settings.cmdHint2', { label: firstStatusLabel }) });
+		this._cmdHint2El = cmdList.createEl('div', { cls: 'nr-settings-cmd', text: nrT('settings.cmdHint2', { label: firstStatusLabel }) });
 		cmdList.createEl('div', { cls: 'nr-settings-cmd', text: nrT('settings.cmdHint3') });
 		cmdList.createEl('div', { cls: 'nr-settings-cmd', text: nrT('settings.cmdHint4') });
+
+		if (prevScroll > 0 && !focusingAiPrompt) {
+			containerEl.scrollTop = prevScroll;
+		}
+	}
+
+	/** 填充「写段落备注时自动标记为」下拉框（不自动标记 + 所有非完成态） */
+	populateAutoNoteDropdown() {
+		const dropdown = this._autoNoteDropdown;
+		if (!dropdown) return;
+		const selectEl = dropdown.selectEl;
+		if (selectEl) {
+			if (selectEl.options) selectEl.options.length = 0;
+			else selectEl.textContent = '';
+		}
+		dropdown.addOption('', nrT('settings.autoNoteStatusNone'));
+		for (const s of this.plugin.settings.statuses || []) {
+			if (s.countsAsDone) continue;
+			dropdown.addOption(s.id, s.label);
+		}
+		const cur = this.plugin.autoNoteStatusId() || '';
+		dropdown.setValue(cur);
+	}
+
+	/** 状态改名或切换「计入进度」后，原地同步页面下方的依赖文案与下拉选项 */
+	refreshDependentSettings() {
+		this.populateAutoNoteDropdown();
+		if (this._cmdHint2El) {
+			const firstStatus = this.plugin.settings.statuses && this.plugin.settings.statuses[0];
+			const firstStatusLabel = firstStatus && firstStatus.label ? firstStatus.label : nrT('status.confirmed');
+			this._cmdHint2El.textContent = nrT('settings.cmdHint2', { label: firstStatusLabel });
+		}
 	}
 
 	/** 「圆点与右侧内容的间距」说明：圆点紧邻行号时说明作用于行号 */
@@ -8066,12 +8183,14 @@ class NrSettingsTab extends PluginSettingTab {
 				this.plugin.settings.exportOptions && Array.isArray(this.plugin.settings.exportOptions.includeStatusIds)
 					? this.plugin.settings.exportOptions.includeStatusIds.slice()
 					: [];
+			const prevAutoNoteStatusId = this.plugin.settings.autoNoteStatusId;
 			this.plugin.settings.statuses = nrDefaultStatusesForLocale(nrGetLocale());
 			if (this.plugin.settings.exportOptions && Array.isArray(this.plugin.settings.exportOptions.includeStatusIds)) {
 				const validIds = new Set(this.plugin.settings.statuses.map((s) => s.id));
 				this.plugin.settings.exportOptions.includeStatusIds =
 					this.plugin.settings.exportOptions.includeStatusIds.filter((id) => validIds.has(id));
 			}
+			this.plugin.reconcileAutoNoteStatus();
 			await this.plugin.saveSettings();
 			this.plugin.refreshAllViews();
 			this.display();
@@ -8080,6 +8199,7 @@ class NrSettingsTab extends PluginSettingTab {
 				nrT('notice.undoBtn'),
 				async () => {
 					this.plugin.settings.statuses = prev;
+					this.plugin.settings.autoNoteStatusId = prevAutoNoteStatusId;
 					if (this.plugin.settings.exportOptions && Array.isArray(this.plugin.settings.exportOptions.includeStatusIds)) {
 						this.plugin.settings.exportOptions.includeStatusIds = prevExportIds;
 					}
@@ -8135,6 +8255,7 @@ class NrSettingsTab extends PluginSettingTab {
 				status.label = label.value.trim() || status.id;
 				await this.plugin.saveSettings();
 				this.plugin.refreshAllViews();
+				this.refreshDependentSettings();
 			});
 
 			const color = row.createEl('input', { type: 'color', cls: 'nr-settings-color' });
@@ -8202,9 +8323,16 @@ class NrSettingsTab extends PluginSettingTab {
 			const done = doneWrap.createEl('input', { type: 'checkbox' });
 			done.checked = !!status.countsAsDone;
 			done.addEventListener('change', async () => {
+				if (!done.checked && !statuses.some((s) => s !== status && s.countsAsDone)) {
+					done.checked = true;
+					new Notice(nrT('notice.minOneDoneStatus'));
+					return;
+				}
 				status.countsAsDone = done.checked;
+				this.plugin.reconcileAutoNoteStatus();
 				await this.plugin.saveSettings();
 				this.plugin.refreshAllViews();
+				this.refreshDependentSettings();
 			});
 			doneWrap.createEl('span', { text: nrT('settings.countsAsDone') });
 
@@ -8255,6 +8383,10 @@ class NrSettingsTab extends PluginSettingTab {
 					new Notice(nrT('notice.minOneStatus'));
 					return;
 				}
+				if (status.countsAsDone && !this.plugin.settings.statuses.some((s) => s !== status && s.countsAsDone)) {
+					new Notice(nrT('notice.minOneDoneStatus'));
+					return;
+				}
 				const removed = this.plugin.settings.statuses.splice(index, 1);
 				const removedId = removed[0] && removed[0].id;
 				if (
@@ -8265,6 +8397,7 @@ class NrSettingsTab extends PluginSettingTab {
 					this.plugin.settings.exportOptions.includeStatusIds =
 						this.plugin.settings.exportOptions.includeStatusIds.filter((id) => id !== removedId);
 				}
+				this.plugin.reconcileAutoNoteStatus();
 				await this.plugin.saveSettings();
 				this.plugin.refreshAllViews();
 				this.display();
@@ -8428,7 +8561,26 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 						countsAsDone: !!s.countsAsDone,
 				  }))
 				: nrDefaultStatusesForLocale(nrGetLocale());
-		if (typeof merged.autoIssueOnNote !== 'boolean') merged.autoIssueOnNote = true;
+		if (merged.statuses.length > 0 && !merged.statuses.some((s) => s.countsAsDone)) {
+			merged.statuses[0].countsAsDone = true;
+		}
+		const nonDoneFallback =
+			merged.statuses.find((s) => s.id === 'issue' && !s.countsAsDone) ||
+			merged.statuses.filter((s) => !s.countsAsDone).pop() ||
+			null;
+		if (typeof raw.autoNoteStatusId === 'string') {
+			if (raw.autoNoteStatusId === '') {
+				merged.autoNoteStatusId = '';
+			} else if (merged.statuses.some((s) => s.id === raw.autoNoteStatusId && !s.countsAsDone)) {
+				merged.autoNoteStatusId = raw.autoNoteStatusId;
+			} else {
+				merged.autoNoteStatusId = nonDoneFallback ? nonDoneFallback.id : '';
+			}
+		} else {
+			if (raw.autoIssueOnNote === false) merged.autoNoteStatusId = '';
+			else merged.autoNoteStatusId = nonDoneFallback ? nonDoneFallback.id : '';
+		}
+		delete merged.autoIssueOnNote;
 		if (typeof merged.dimOpacity !== 'number') merged.dimOpacity = 0.6;
 		// 旧版本默认值是 0.48（一个不好理解的档位）；未改过设置的用户一次性迁到 0.6
 		if (!raw.rev && merged.dimOpacity === 0.48) merged.dimOpacity = 0.6;
@@ -8519,6 +8671,13 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 	async saveSettings() {
 		this._statusSig = null;
 		await this.saveData(this.settings);
+		if (
+			this._commandsRegistered &&
+			typeof this.addCommand === 'function' &&
+			typeof this.removeCommand === 'function'
+		) {
+			this.syncStatusCommands();
+		}
 		this.syncAllViews();
 	}
 
@@ -8529,28 +8688,56 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 	}
 
 	doneStatusId() {
-		const list = this.settings.statuses;
+		const list = this.settings.statuses || [];
 		const done = list.find((s) => s.countsAsDone);
-		return (done || list[0] || {}).id || null;
+		return done ? done.id : null;
 	}
 
-	/**
-	 * 「需要跟进」的默认状态：优先沿用内置 id 'issue'，
-	 * 否则取状态列表里最后一个非完成态（没有则返回 null）。
-	 */
 	/** 完成态的显示名，用于圆点 tooltip / 弹窗等文案 */
 	doneStatusLabel() {
 		const status = nrStatusById(this.settings.statuses, this.doneStatusId());
 		return status ? status.label : nrT('status.confirmed');
 	}
 
+	/**
+	 * 默认的「待跟进」非完成态：
+	 * 1) 优先取用户指定的 autoNoteStatusId（前提是仍存在且未计入完成）；
+	 * 2) 否则优先内置 id 'issue'（前提是未计入完成）；
+	 * 3) 否则取最后一个未计入完成的状态（全为完成态则返回 null）。
+	 */
 	issueStatusId() {
 		const list = this.settings.statuses || [];
-		const explicit = list.find((s) => s.id === 'issue');
+		const chosen = typeof this.settings.autoNoteStatusId === 'string' ? this.settings.autoNoteStatusId : '';
+		if (chosen && list.some((s) => s.id === chosen && !s.countsAsDone)) return chosen;
+		const explicit = list.find((s) => s.id === 'issue' && !s.countsAsDone);
 		if (explicit) return explicit.id;
 		const notDone = list.filter((s) => !s.countsAsDone);
 		if (notDone.length) return notDone[notDone.length - 1].id;
 		return null;
+	}
+
+	/** 写段落备注时自动赋予的状态 id；用户显式选了「不自动标记」则返回 null */
+	autoNoteStatusId() {
+		const list = this.settings.statuses || [];
+		if (typeof this.settings.autoNoteStatusId === 'string') {
+			if (!this.settings.autoNoteStatusId) return null;
+			return list.some((s) => s.id === this.settings.autoNoteStatusId && !s.countsAsDone)
+				? this.settings.autoNoteStatusId
+				: null;
+		}
+		// 兼容旧结构（例如单测 harness 未显式设置 autoNoteStatusId）
+		if (this.settings.autoIssueOnNote === false) return null;
+		return this.issueStatusId();
+	}
+
+	/** 当状态被删除或改勾选「计入完成」后，自动把失效的 autoNoteStatusId 迁回可用非完成态或关闭 */
+	reconcileAutoNoteStatus() {
+		const list = this.settings.statuses || [];
+		const cur = this.settings.autoNoteStatusId;
+		if (typeof cur !== 'string' || !cur) return;
+		if (!list.some((s) => s.id === cur && !s.countsAsDone)) {
+			this.settings.autoNoteStatusId = this.issueStatusId() || '';
+		}
 	}
 
 	/** Obsidian 是否开启了原生行号 */
@@ -9024,26 +9211,31 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			existing.note = trimmed;
 			existing.resolved = false;
 			existing.updatedAt = Date.now();
-			if (!existing.statusId && this.settings.autoIssueOnNote) {
+			const targetId = this.autoNoteStatusId();
+			if (targetId && existing._nodeIndex >= 0) {
 				const eff = value.effective[existing._nodeIndex];
-				const issueId = this.issueStatusId();
 				// 当前已是任意非完成态（用户自定义的「待定 / 核对 / 存疑」…）就不再覆盖
-				const alreadyActionable = eff.statusId && !nrIsDoneStatus(value.statuses, eff.statusId);
-				if (issueId && !alreadyActionable) existing.statusId = issueId;
+				const alreadyActionable = !!(
+					eff &&
+					eff.statusId &&
+					!nrIsDoneStatus(value.statuses, eff.statusId)
+				);
+				if (!alreadyActionable) existing.statusId = targetId;
 			}
 		} else {
 			if (nodeIndex < 0 || nodeIndex >= value.nodes.length) return;
 			const node = value.nodes[nodeIndex];
 			const mark = this.makeBlockMark(node, null);
 			mark.note = trimmed;
-			if (this.settings.autoIssueOnNote) {
+			const targetId = this.autoNoteStatusId();
+			if (targetId) {
 				const eff = value.effective[nodeIndex];
 				const alreadyActionable = !!(
 					eff &&
 					eff.statusId &&
 					!nrIsDoneStatus(value.statuses, eff.statusId)
 				);
-				if (!alreadyActionable) mark.statusId = this.issueStatusId();
+				if (!alreadyActionable) mark.statusId = targetId;
 			}
 			marks.push(mark);
 		}
@@ -9614,7 +9806,19 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			}
 		} else {
 			for (let i = 0; i < value.nodes.length; i++) {
-				if (value.effective[i].statusId !== kind) continue;
+				const eff = value.effective[i];
+				if (!eff || eff.statusId !== kind) continue;
+				// 跳过同状态继承的子孙节点，点击胶囊时按块级区块逐处跳转
+				const parentIdx = value.nodes[i].parentIndex;
+				if (
+					eff.source === 'inherited' &&
+					parentIdx !== null &&
+					parentIdx !== undefined &&
+					value.effective[parentIdx] &&
+					value.effective[parentIdx].statusId === kind
+				) {
+					continue;
+				}
 				targets.push({ from: value.nodes[i].from, to: value.nodes[i].to });
 			}
 		}
@@ -9628,6 +9832,20 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		targets.sort((a, b) => a.from - b.from);
 		const next = targets.find((t) => t.from > head) || targets[0];
 		this.pulseRange(view, next.from, next.to);
+	}
+
+	/** 跳转到整篇笔记最远的已标记位置（继续上次阅读进度） */
+	jumpToFurthestMarked(viewOrCm) {
+		const view = this.resolveMarkdownView(viewOrCm);
+		if (!view) return;
+		const value = nrViewState(view);
+		if (!value) return;
+		const target = nrFindFurthestMarkedRange(value);
+		if (!target) {
+			new Notice(nrT('notice.noMarkedYet'));
+			return;
+		}
+		this.pulseRange(view, target.from, target.to);
 	}
 
 	jumpToNextActionable(view) {
@@ -10279,7 +10497,10 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 
 	handleGutterClick(view, nodeIndex) {
 		const doneId = this.doneStatusId();
-		if (!doneId) return;
+		if (!doneId) {
+			new Notice(nrT('notice.noDoneStatus'));
+			return;
+		}
 		this.setBlockStatus(view, nodeIndex, doneId);
 	}
 
@@ -10341,6 +10562,38 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		return view && view.file ? view.file.basename : nrT('common.fallbackNoteName');
 	}
 
+	/** 按当前状态数量动态同步打标命令（前 3 个保留历史 ID，第 4 个起用 mark-block-slot-N） */
+	syncStatusCommands() {
+		if (!this._makeMarkSlotCallback || typeof this.addCommand !== 'function') return;
+		const statuses = Array.isArray(this.settings.statuses) ? this.settings.statuses : [];
+		const sig = [nrGetLocale(), ...statuses.map((s) => `${s.id}:${s.label}`)].join('|');
+		if (this._statusCmdSig === sig) return;
+		const legacySlotIds = ['mark-block-confirmed', 'mark-block-pending', 'mark-block-issue'];
+		if (Array.isArray(this._statusCmdIds) && typeof this.removeCommand === 'function') {
+			for (const oldId of this._statusCmdIds) {
+				try {
+					this.removeCommand(oldId);
+				} catch (e) {
+					/* 旧命令不存在时忽略 */
+				}
+			}
+		}
+		const nextIds = [];
+		for (let i = 0; i < statuses.length; i++) {
+			const status = statuses[i];
+			const id = i < legacySlotIds.length ? legacySlotIds[i] : `mark-block-slot-${i + 1}`;
+			const label = status && status.label ? status.label : nrT('cmd.markSlotFallback', { n: i + 1 });
+			this.addCommand({
+				id,
+				name: nrT('cmd.markSlot', { label }),
+				callback: this._makeMarkSlotCallback(i),
+			});
+			nextIds.push(id);
+		}
+		this._statusCmdIds = nextIds;
+		this._statusCmdSig = sig;
+	}
+
 	registerCommands() {
 		const withView = (fn) => async () => {
 			const view = this.app.workspace.getActiveViewOfType(NrMarkdownView);
@@ -10362,13 +10615,7 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 				await fn(view);
 			});
 
-		// 命令名跟随用户自定义的状态名称（注册时取一次，改状态名后重载插件即更新）
-		const statusName = (index) => {
-			const status = this.settings.statuses[index];
-			return status && status.label ? status.label : nrT('cmd.markSlotFallback', { n: index + 1 });
-		};
-
-		const markByIndex = (index) =>
+		this._makeMarkSlotCallback = (index) =>
 			withSourceView(async (view) => {
 				const status = this.settings.statuses[index];
 				if (!status) {
@@ -10390,23 +10637,8 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			callback: withView((view) => this.toggleReviewMode(view)),
 		});
 
-		this.addCommand({
-			id: 'mark-block-confirmed',
-			name: nrT('cmd.markSlot', { label: statusName(0) }),
-			callback: markByIndex(0),
-		});
-
-		this.addCommand({
-			id: 'mark-block-pending',
-			name: nrT('cmd.markSlot', { label: statusName(1) }),
-			callback: markByIndex(1),
-		});
-
-		this.addCommand({
-			id: 'mark-block-issue',
-			name: nrT('cmd.markSlot', { label: statusName(2) }),
-			callback: markByIndex(2),
-		});
+		this._commandsRegistered = true;
+		this.syncStatusCommands();
 
 		this.addCommand({
 			id: 'edit-block-note',
@@ -10467,6 +10699,12 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			id: 'jump-next-actionable',
 			name: nrT('cmd.jumpNextActionable'),
 			callback: withSourceView((view) => this.jumpToNextActionable(view)),
+		});
+
+		this.addCommand({
+			id: 'jump-furthest-marked',
+			name: nrT('cmd.jumpFurthestMarked'),
+			callback: withSourceView((view) => this.jumpToFurthestMarked(view)),
 		});
 
 		this.addCommand({

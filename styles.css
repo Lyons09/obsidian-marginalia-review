@@ -457,30 +457,41 @@ button.nr-btn:active {
    4. 段落装饰（行级）
    ========================================================================== */
 
-/* 审阅模式下为纯文本与标题留出状态竖线到文字的呼吸间距（避免与首字紧贴，且切换标记时不左右跳动） */
-.markdown-source-view.mod-cm6.is-live-preview .cm-editor.nr-on.nr-bar-gap-on .cm-line:not(.HyperMD-list-line):not(.HyperMD-codeblock):not(.HyperMD-quote),
-.markdown-source-view.mod-cm6:not(.is-live-preview) .cm-editor.nr-on.nr-bar-gap-on .cm-line {
-	padding-inline-start: calc(3px + var(--nr-bar-gap, 4px));
+/* 审阅模式下用透明左边框留出状态竖线到正文的呼吸间距，与列表/引用/代码块自带的 padding-inline-start 叠加而不破坏缩进 */
+.markdown-source-view.mod-cm6 .cm-editor.nr-on.nr-bar-gap-on .cm-line {
+	border-inline-start: calc(3px + var(--nr-bar-gap, 4px)) solid transparent;
 }
 
-.cm-line.nr-line--explicit {
-	box-shadow: inset 3px 0 0 0 var(--nr-color);
+/* 用 border-box 贴边渐动画状态竖线，保证位于透明左边框外沿且不被 .HyperMD-quote::before 压住 */
+.markdown-source-view.mod-cm6 .cm-editor.nr-on .cm-line.nr-line--explicit,
+.markdown-source-view.mod-cm6 .cm-editor.nr-on .cm-line.nr-line--inherited {
+	background-origin: border-box;
+	background-clip: border-box;
+	background-repeat: no-repeat;
+	background-position: left top;
 }
 
-.cm-line.nr-line--inherited {
-	box-shadow: inset 2px 0 0 0 var(--nr-color-soft);
+.markdown-source-view.mod-cm6 .cm-editor.nr-on .cm-line.nr-line--explicit {
+	background-image: linear-gradient(var(--nr-color), var(--nr-color));
+	background-size: 3px 100%;
 }
 
-.cm-line.nr-line--soft {
+.markdown-source-view.mod-cm6 .cm-editor.nr-on .cm-line.nr-line--inherited {
+	background-image: linear-gradient(var(--nr-color-soft), var(--nr-color-soft));
+	background-size: 2px 100%;
+}
+
+.markdown-source-view.mod-cm6 .cm-editor.nr-on .cm-line.nr-line--inherited.nr-line--soft {
+	background-size: 3px 100%;
+}
+
+/* 权重高于 Obsidian 内置 .HyperMD-quote，确保引用块也能透出柔和状态底色 */
+.markdown-source-view.mod-cm6 .cm-editor.nr-on .cm-line.nr-line--soft {
 	background-color: var(--nr-bg);
 }
 
-.theme-dark .cm-line.nr-line--soft {
+.theme-dark .markdown-source-view.mod-cm6 .cm-editor.nr-on .cm-line.nr-line--soft {
 	background-color: var(--nr-bg-dark, var(--nr-bg));
-}
-
-.cm-line.nr-line--inherited.nr-line--soft {
-	box-shadow: inset 3px 0 0 0 var(--nr-color-soft);
 }
 
 .cm-line.nr-line--dim {

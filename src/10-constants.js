@@ -88,6 +88,8 @@ const NR_DEFAULT_SETTINGS = {
 	memoCustomPos: null,
 	/** 外部改写文档后，是否把阅读位置恢复到原来的段落 */
 	preserveScrollOnExternalEdit: true,
+	/** 普通自然段切分方式：'auto'（跟随严格换行）| 'single'（每次回车独立成段）| 'blank'（仅空行分段） */
+	paragraphSplit: 'auto',
 	/** 「复制导出」默认选项与自定义 AI 提示词（留空则使用当前语言内置默认） */
 	exportOptions: {
 		includeMemo: true,

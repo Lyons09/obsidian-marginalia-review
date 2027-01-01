@@ -16,10 +16,11 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		// 新实例会误判「已加载」而跳过读盘，随后用空状态覆盖磁盘。
 		this.cmBindings = new WeakMap();
 		this.lastClear = null;
+		this.lastGutterAnchor = null;
 		this._syncTimer = nrTimerSlot();
 
 		NR_RUNTIME.plugin = this;
-		NR_RUNTIME.onGutterClick = (view, nodeIndex) => this.handleGutterClick(view, nodeIndex);
+		NR_RUNTIME.onGutterClick = (view, nodeIndex, ev) => this.handleGutterClick(view, nodeIndex, ev);
 		NR_RUNTIME.onGutterHover = (view, nodeIndex, el, entering, ev) =>
 			this.handleGutterHover(view, nodeIndex, el, entering, ev);
 
@@ -124,6 +125,7 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		NR_RUNTIME.plugin = null;
 		NR_RUNTIME.onGutterClick = null;
 		NR_RUNTIME.onGutterHover = null;
+		this.lastGutterAnchor = null;
 	}
 
 	/* ---------------------------------------------------------------- 设置 */
@@ -226,6 +228,9 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		if (typeof merged.preserveScrollOnExternalEdit !== 'boolean') {
 			merged.preserveScrollOnExternalEdit = true;
 		}
+		if (merged.paragraphSplit !== 'single' && merged.paragraphSplit !== 'blank') {
+			merged.paragraphSplit = 'auto';
+		}
 		const rawExport =
 			raw.exportOptions && typeof raw.exportOptions === 'object'
 				? raw.exportOptions
@@ -325,6 +330,11 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 	/** Obsidian 是否开启了原生行号 */
 	nativeLineNumbersOn(cm) {
 		return nrNativeLineNumbersOn(this.app, cm);
+	}
+
+	/** 当前是否应按单回车切分普通自然段 */
+	shouldSplitSingleLine() {
+		return nrShouldSplitSingleLine(this.app, this.settings && this.settings.paragraphSplit);
 	}
 
 	/** 同步边槽布局（圆点在行号左/右、是否隐藏行号） */
@@ -430,8 +440,18 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		const value = nrViewState(view);
 		// 设置页改了状态名称/颜色/图标：把新配置推进编辑器，装饰会随之重建。
 		// 签名在保存设置时算一次，这里只做字符串比较，不再每次 stringify。
-		if (cm && value && value.statusSig !== this.statusSignature()) {
-			cm.dispatch({ effects: nrEffectPatch.of({ statuses: this.settings.statuses }) });
+		const wantSingleLine = this.shouldSplitSingleLine();
+		if (
+			cm &&
+			value &&
+			(value.statusSig !== this.statusSignature() || !!value.singleLineParagraphs !== wantSingleLine)
+		) {
+			cm.dispatch({
+				effects: nrEffectPatch.of({
+					statuses: this.settings.statuses,
+					singleLineParagraphs: wantSingleLine,
+				}),
+			});
 			return;
 		}
 		const enabled = !!(value && value.enabled);
@@ -529,6 +549,7 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 				autoMark: data.autoMarkOnScroll === true,
 				noteMemo: typeof data.noteMemo === 'string' ? data.noteMemo : '',
 				statuses: this.settings.statuses,
+				singleLineParagraphs: this.shouldSplitSingleLine(),
 				marks: data.blockMarks || [],
 				inlineMarks: data.inlineMarks || [],
 			}),
@@ -739,20 +760,34 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		this.refreshView(view);
 	}
 
-	async setBlockStatus(view, nodeIndex, statusId) {
+	async setBlockStatus(view, nodeIndex, statusId, opts) {
 		view = this.resolveMarkdownView(view);
 		if (!view) return;
 		if (!(await this.ensureReady(view))) return;
 		const cm = view.editor.cm;
 		const value = cm.state.field(nrStateField);
 		if (nodeIndex < 0 || nodeIndex >= value.nodes.length) return;
+		if (opts && opts.shiftKey) {
+			const anchor = this.lastGutterAnchor;
+			if (
+				anchor &&
+				view.file &&
+				anchor.path === view.file.path &&
+				anchor.nodeIndex >= 0 &&
+				anchor.nodeIndex < value.nodes.length
+			) {
+				return this.setBlockStatusRange(view, anchor.nodeIndex, nodeIndex, statusId);
+			}
+		}
 		const marks = value.marks.map(nrCloneMark);
 		const existing = marks.find((m) => m._nodeIndex === nodeIndex);
 		const target = statusId;
+		let cleared = false;
 
 		if (existing && existing.statusId === target) {
 			existing.statusId = null;
 			existing.updatedAt = Date.now();
+			cleared = true;
 			if (!existing.note) {
 				const at = marks.indexOf(existing);
 				if (at >= 0) marks.splice(at, 1);
@@ -766,6 +801,61 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			marks.push(this.makeBlockMark(node, target));
 		}
 		this.dispatchMarks(view, marks);
+		if (view.file) this.lastGutterAnchor = { path: view.file.path, nodeIndex, cleared };
+	}
+
+	async setBlockStatusRange(view, fromIndex, toIndex, statusId) {
+		view = this.resolveMarkdownView(view);
+		if (!view) return;
+		if (!(await this.ensureReady(view))) return;
+		const cm = view.editor.cm;
+		const value = cm.state.field(nrStateField);
+		const len = value.nodes.length;
+		if (!len || fromIndex < 0 || fromIndex >= len || toIndex < 0 || toIndex >= len) return;
+
+		const lo = Math.min(fromIndex, toIndex);
+		const hi = Math.max(fromIndex, toIndex);
+		const now = Date.now();
+		const marks = value.marks.map(nrCloneMark);
+		const byIdx = new Map();
+		for (const m of marks) {
+			if (m._nodeIndex >= 0) byIdx.set(m._nodeIndex, m);
+		}
+		const pruned = new Set();
+
+		const hasAncestorInRange = (idx) => {
+			let p = value.nodes[idx].parentIndex;
+			let guard = 0;
+			while (p !== null && p !== undefined && guard < 10000) {
+				guard += 1;
+				if (p >= lo && p <= hi) return true;
+				p = value.nodes[p].parentIndex;
+			}
+			return false;
+		};
+
+		for (let i = lo; i <= hi; i++) {
+			const existing = byIdx.get(i);
+			if (statusId === null || hasAncestorInRange(i)) {
+				if (existing) {
+					existing.statusId = null;
+					existing.updatedAt = now;
+					if (!existing.note) pruned.add(existing);
+				}
+			} else if (existing) {
+				existing.statusId = statusId;
+				existing.resolved = false;
+				existing.updatedAt = now;
+			} else {
+				const created = this.makeBlockMark(value.nodes[i], statusId);
+				marks.push(created);
+				byIdx.set(i, created);
+			}
+		}
+
+		const nextMarks = pruned.size ? marks.filter((m) => !pruned.has(m)) : marks;
+		this.dispatchMarks(view, nextMarks);
+		if (view.file) this.lastGutterAnchor = { path: view.file.path, nodeIndex: toIndex, cleared: statusId === null };
 	}
 
 	async setBlockNote(view, nodeIndex, text, markId) {
@@ -2009,6 +2099,7 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		}
 
 		this.lastClear = snapshot;
+		this.lastGutterAnchor = null;
 		const patch = { marks, inlineMarks: inline, enabled, noteMemo, statuses: this.settings.statuses };
 		if (mode !== 'confirmed') {
 			patch.dim = false;
@@ -2077,13 +2168,28 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 
 	/* ------------------------------------------------------------ 边槽交互 */
 
-	handleGutterClick(view, nodeIndex) {
+	handleGutterClick(view, nodeIndex, ev) {
 		const doneId = this.doneStatusId();
 		if (!doneId) {
 			new Notice(nrT('notice.noDoneStatus'));
 			return;
 		}
-		this.setBlockStatus(view, nodeIndex, doneId);
+		if (ev && ev.shiftKey) {
+			const mdView = this.resolveMarkdownView(view);
+			const anchor = this.lastGutterAnchor;
+			if (anchor && mdView && mdView.file && anchor.path === mdView.file.path) {
+				if (anchor.cleared) {
+					const val = mdView.editor && mdView.editor.cm && mdView.editor.cm.state.field(nrStateField, false);
+					const eff = val && val.effective ? val.effective[nodeIndex] : null;
+					if (!eff || !eff.statusId) {
+						return this.setBlockStatus(mdView, nodeIndex, doneId);
+					}
+					return this.setBlockStatusRange(mdView, anchor.nodeIndex, nodeIndex, null);
+				}
+				return this.setBlockStatusRange(mdView, anchor.nodeIndex, nodeIndex, doneId);
+			}
+		}
+		return this.setBlockStatus(view, nodeIndex, doneId);
 	}
 
 	handleGutterHover(view, nodeIndex, el, entering, ev) {

@@ -1,6 +1,6 @@
 {
 	"name": "obsidian-marginalia-review",
-	"version": "1.0.2",
+	"version": "1.0.3",
 	"description": "Review, highlight, and annotate long Markdown notes without modifying the text. Track reading progress by paragraph, add margin notes, inline comments, and a floating memo, and export AI-ready feedback.",
 	"main": "main.js",
 	"scripts": {

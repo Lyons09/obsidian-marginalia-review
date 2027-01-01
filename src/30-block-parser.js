@@ -98,9 +98,11 @@ function nrIsBlockStarter(line) {
 /**
  * 解析 Markdown 文本为有序 BlockNode[]（已建树）。
  * @param {string} text
+ * @param {{singleLineParagraphs?: boolean}} [opts]
  * @returns {Array<object>}
  */
-function nrParseBlocks(text) {
+function nrParseBlocks(text, opts) {
+	const singleLineParagraphs = !!(opts && opts.singleLineParagraphs);
 	const { lines, starts } = nrSplitLines(text);
 	const n = lines.length;
 	const raw = [];
@@ -228,11 +230,13 @@ function nrParseBlocks(text) {
 		{
 			const indent = nrCalcIndentCols(line);
 			let end = i;
-			while (end + 1 < n) {
-				const next = lines[end + 1];
-				if (!next.trim()) break;
-				if (nrIsBlockStarter(next)) break;
-				end += 1;
+			if (!singleLineParagraphs) {
+				while (end + 1 < n) {
+					const next = lines[end + 1];
+					if (!next.trim()) break;
+					if (nrIsBlockStarter(next)) break;
+					end += 1;
+				}
 			}
 			raw.push({ type: 'paragraph', startLine: i, endLine: end, headingLevel: 0, indentCols: indent });
 			i = end + 1;

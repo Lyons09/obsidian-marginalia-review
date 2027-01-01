@@ -70,6 +70,7 @@ const EXPORTS = [
 	'nrNormalizeInlineMark',
 	'nrIsPointInRect',
 	'nrNativeLineNumbersOn',
+	'nrShouldSplitSingleLine',
 	'nrSyncGutterLayout',
 	'nrFormatProgressLabel',
 	'nrPickOutermostUnmarked',
@@ -1312,6 +1313,48 @@ check('nrFindFurthestMarkedRange 返回最远的已标记/继承块或未失锚�
 	});
 	assertEq(furthestInline.from, inlinePos);
 	assertEq(furthestInline.to, inlinePos + 5);
+});
+
+group('block-parser · 普通段落切分模式 & strictLineBreaks');
+check('singleLineParagraphs 按单回车切分普通行，但仍合并引用/表格/代码块', () => {
+	const transcript = [
+		'Speaker1 00:02',
+		'好的。',
+		'Speaker2 00:03',
+		'第一题。',
+		'',
+		'> 引用第一行',
+		'> 引用第二行',
+		'',
+		'| A | B |',
+		'| --- | --- |',
+		'| 1 | 2 |',
+		'',
+		'```js',
+		'const a = 1;',
+		'const b = 2;',
+		'```',
+	].join('\n');
+
+	const blankNodes = L.nrParseBlocks(transcript);
+	assertEq(blankNodes.length, 4, '默认按空行分段应得到 4 个块');
+	assertEq(blankNodes[0].type, 'paragraph');
+
+	const singleNodes = L.nrParseBlocks(transcript, { singleLineParagraphs: true });
+	assertEq(singleNodes.length, 7, 'singleLineParagraphs 应将 4 行普通文本拆为 4 块 + 引用/表格/代码块');
+	assertEq(singleNodes.slice(0, 4).map((n) => n.type), ['paragraph', 'paragraph', 'paragraph', 'paragraph']);
+	assertEq(singleNodes[4].type, 'blockquote');
+	assertEq(singleNodes[5].type, 'table');
+	assertEq(singleNodes[6].type, 'fenced');
+});
+
+check('nrShouldSplitSingleLine 尊重 single / blank / auto（跟随 strictLineBreaks）', () => {
+	assertEq(L.nrShouldSplitSingleLine({ vault: { getConfig: () => true } }, 'single'), true);
+	assertEq(L.nrShouldSplitSingleLine({ vault: { getConfig: () => false } }, 'blank'), false);
+	assertEq(L.nrShouldSplitSingleLine({ vault: { getConfig: () => false } }, 'auto'), true);
+	assertEq(L.nrShouldSplitSingleLine({ vault: { getConfig: () => true } }, 'auto'), false);
+	assertEq(L.nrShouldSplitSingleLine({ vault: { getConfig: () => undefined } }, 'auto'), true);
+	assertEq(L.nrShouldSplitSingleLine(null, 'auto'), true);
 });
 
 /* ==========================================================================

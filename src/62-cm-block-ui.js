@@ -332,6 +332,12 @@ class NrGutterMarker extends nrCMView.GutterMarker {
 		let pressOrigin = null;
 		let suppressClick = false;
 
+		wrap.addEventListener('mousedown', (ev) => {
+			if (ev.shiftKey) {
+				ev.preventDefault();
+				ev.stopPropagation();
+			}
+		});
 		wrap.addEventListener('click', (ev) => {
 			ev.preventDefault();
 			ev.stopPropagation();
@@ -579,11 +585,17 @@ function nrShowBlockCapsule(viewOrCm, nodeIndex, anchorEl, opts) {
 		label.textContent = status.label;
 		btn.appendChild(label);
 		if (eff.statusId === status.id && eff.source === 'explicit') btn.classList.add('is-current');
+		btn.addEventListener('mousedown', (ev) => {
+			if (ev.shiftKey) {
+				ev.preventDefault();
+				ev.stopPropagation();
+			}
+		});
 		btn.addEventListener('click', (ev) => {
 			ev.preventDefault();
 			ev.stopPropagation();
 			nrHideBlockCapsule();
-			plugin.setBlockStatus(view, nodeIndex, status.id);
+			plugin.setBlockStatus(view, nodeIndex, status.id, { shiftKey: !!ev.shiftKey });
 		});
 		group.appendChild(btn);
 	}
@@ -618,11 +630,17 @@ function nrShowBlockCapsule(viewOrCm, nodeIndex, anchorEl, opts) {
 		unmarkBtn.title = unmarkTip;
 		unmarkBtn.setAttribute('aria-label', unmarkTip);
 		nrMountIcon(unmarkBtn, 'circle-off', '');
+		unmarkBtn.addEventListener('mousedown', (ev) => {
+			if (ev.shiftKey) {
+				ev.preventDefault();
+				ev.stopPropagation();
+			}
+		});
 		unmarkBtn.addEventListener('click', (ev) => {
 			ev.preventDefault();
 			ev.stopPropagation();
 			nrHideBlockCapsule();
-			plugin.setBlockStatus(view, nodeIndex, NR_UNMARKED);
+			plugin.setBlockStatus(view, nodeIndex, NR_UNMARKED, { shiftKey: !!ev.shiftKey });
 		});
 		el.appendChild(unmarkBtn);
 	}

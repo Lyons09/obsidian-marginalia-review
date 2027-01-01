@@ -54,7 +54,15 @@ function nrHydrateInline(text, nodes, marks) {
 
 function nrMakeValue(doc, patch, state) {
 	const text = doc.toString();
-	const nodes = nrParseBlocks(text);
+	const singleLineParagraphs =
+		'singleLineParagraphs' in patch
+			? patch.singleLineParagraphs === true
+			: !!(
+					NR_RUNTIME.plugin &&
+					NR_RUNTIME.plugin.shouldSplitSingleLine &&
+					NR_RUNTIME.plugin.shouldSplitSingleLine()
+			  );
+	const nodes = nrParseBlocks(text, { singleLineParagraphs });
 	const marks = (patch.marks || []).map(nrCloneMark);
 	nrHydrateMarks(nodes, marks);
 	const inlineMarks = (patch.inlineMarks || []).map(nrCloneMark);
@@ -66,6 +74,7 @@ function nrMakeValue(doc, patch, state) {
 			dim: patch.dim === true,
 			autoMark: patch.autoMark === true,
 			noteMemo: typeof patch.noteMemo === 'string' ? patch.noteMemo : '',
+			singleLineParagraphs,
 			externalBulk: false,
 			externalDrop: null,
 			statuses: patch.statuses || NR_DEFAULT_STATUSES,
@@ -93,23 +102,37 @@ function nrApplyPatch(value, patch, state) {
 		next.statusSig = nrStatusSignature(patch.statuses);
 	}
 
-	// 关闭期间跳过了全量解析：一旦要显示或落标，先用最新文档重建段落树
+	const splitChanged =
+		'singleLineParagraphs' in patch &&
+		(patch.singleLineParagraphs === true) !== !!value.singleLineParagraphs;
+	if (splitChanged) next.singleLineParagraphs = patch.singleLineParagraphs === true;
+
+	// 关闭期间跳过了全量解析：一旦要显示、落标或切换段落切分方式，先用最新文档重建段落树
 	const wantsData =
 		patch.enabled === true ||
 		(patch.marks && patch.marks.length > 0) ||
 		(patch.inlineMarks && patch.inlineMarks.length > 0);
-	if (next.nodesStale && wantsData) {
-		next.nodes = nrParseBlocks(state.doc.toString());
+	let reparsedText = null;
+	if (splitChanged || (next.nodesStale && wantsData)) {
+		reparsedText = state.doc.toString();
+		next.nodes = nrParseBlocks(reparsedText, { singleLineParagraphs: !!next.singleLineParagraphs });
 		next.nodesStale = false;
 	}
 
 	if ('marks' in patch) {
 		next.marks = (patch.marks || []).map(nrCloneMark);
 		nrHydrateMarks(next.nodes, next.marks);
+	} else if (splitChanged) {
+		next.marks = value.marks.map(nrCloneMark);
+		nrHydrateMarks(next.nodes, next.marks);
 	}
 	if ('inlineMarks' in patch) {
-		const text = state.doc.toString();
+		const text = reparsedText === null ? state.doc.toString() : reparsedText;
 		next.inlineMarks = (patch.inlineMarks || []).map(nrCloneMark);
+		nrHydrateInline(text, next.nodes, next.inlineMarks);
+	} else if (splitChanged) {
+		const text = reparsedText === null ? state.doc.toString() : reparsedText;
+		next.inlineMarks = value.inlineMarks.map(nrCloneMark);
 		nrHydrateInline(text, next.nodes, next.inlineMarks);
 	}
 	if ('pulse' in patch) next.pulse = patch.pulse || null;
@@ -185,7 +208,7 @@ function nrApplyDocChange(value, tr) {
 	});
 	const oldLen = tr.startState.doc.length;
 	const text = tr.state.doc.toString();
-	const nodes = nrParseBlocks(text);
+	const nodes = nrParseBlocks(text, { singleLineParagraphs: !!value.singleLineParagraphs });
 	const mapper = nrBuildOffsetMapper(changes);
 	const bulk = nrIsBulkExternalChange(tr, changes, oldLen, mapper);
 

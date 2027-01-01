@@ -4137,6 +4137,126 @@ async function runPluginTests() {
 		assertEq(removeCalls, 2, '状态改名后应注销旧命令并重注册');
 		assertEq(addCalls, 4);
 	});
+
+	await checkAsync('Shift+点击支持连续区间标记、层级去重、保留备注、反向区间与跨文件隔离', async () => {
+		const rangeText = [
+			'# Heading A',
+			'',
+			'- Child 1',
+			'- Child 2',
+			'',
+			'# Heading B',
+			'',
+			'Sibling 1',
+			'',
+			'Sibling 2',
+			'',
+			'Sibling 3',
+		].join('\n');
+		const h = makePluginHarness(rangeText, 0, 0);
+		const nodes = h.cm.state.field(S.nrStateField).nodes;
+		assertEq(nodes.length, 7);
+
+		// 子节点 1 先标 issue 并写备注，验证区间标记时去重且保留备注
+		await h.plugin.setBlockStatus(h.cm, 1, 'issue');
+		await h.plugin.setBlockNote(h.cm, 1, 'keep this note');
+		await h.plugin.handleGutterClick(h.cm, 0);
+		await h.plugin.handleGutterClick(h.cm, 2, { shiftKey: true });
+
+		let v = h.cm.state.field(S.nrStateField);
+		for (let i = 0; i <= 2; i++) {
+			assertEq(v.effective[i].statusId, 'confirmed', `节点 ${i} 应生效为 confirmed`);
+		}
+		const m1 = v.marks.find((m) => m._nodeIndex === 1);
+		assert(m1 && m1.note === 'keep this note', '子节点备注应保留');
+		assertEq(m1.statusId, null, '已被区间祖先覆盖的子节点不应保留冗余显式状态');
+		assert(!v.marks.find((m) => m._nodeIndex === 2), '已被区间祖先覆盖的空子节点不应落标');
+
+		// 反向区间（锚点在上一步停在 2，Shift+点击 0 改为 pending）
+		await h.plugin.setBlockStatus(h.cm, 0, 'pending', { shiftKey: true });
+		v = h.cm.state.field(S.nrStateField);
+		for (let i = 0; i <= 2; i++) {
+			assertEq(v.effective[i].statusId, 'pending', `反向区间节点 ${i} 应生效为 pending`);
+		}
+		assertEq(v.marks.find((m) => m._nodeIndex === 1).note, 'keep this note', '反向区间应保留备注');
+
+		// 取消起点后 Shift+点击终点：批量清空区间状态但保留备注
+		await h.plugin.setBlockNote(h.cm, 5, 'sibling note');
+		await h.plugin.setBlockStatus(h.cm, 4, 'confirmed');
+		await h.plugin.setBlockStatus(h.cm, 6, 'confirmed');
+		await h.plugin.handleGutterClick(h.cm, 4); // 取消 4 -> cleared: true
+		await h.plugin.handleGutterClick(h.cm, 6, { shiftKey: true });
+		v = h.cm.state.field(S.nrStateField);
+		for (let i = 4; i <= 6; i++) {
+			assertEq(v.effective[i].statusId, null, `节点 ${i} 状态应被清空`);
+		}
+		const m5 = v.marks.find((m) => m._nodeIndex === 5);
+		assert(m5 && m5.note === 'sibling note' && m5.statusId === null, '清空区间时应保留备注并清状态');
+		assert(!v.marks.find((m) => m._nodeIndex === 4), '清空区间应移除无备注标记 4');
+		assert(!v.marks.find((m) => m._nodeIndex === 6), '清空区间应移除无备注标记 6');
+
+		// 跨文件隔离：锚点停在原文件节点 4，切路径后 Shift+点击 6 仅标记节点 6
+		await h.plugin.handleGutterClick(h.cm, 4);
+		h.view.file.path = 'notes/other.md';
+		await h.plugin.handleGutterClick(h.cm, 6, { shiftKey: true });
+		v = h.cm.state.field(S.nrStateField);
+		assertEq(v.effective[6].statusId, 'confirmed', '切文件后 Shift+点击应单标当前节点');
+		assertEq(v.effective[5].statusId, null, '跨文件不应误连标中间节点');
+
+		// 退出 anchor.cleared 陷阱：清空区间后全程按住 Shift 点未标起点再点终点，仍能正常连标
+		await h.plugin.handleGutterClick(h.cm, 6); // 取消 6 -> cleared: true
+		await h.plugin.handleGutterClick(h.cm, 4, { shiftKey: true }); // 4 未标 → 应重新标 confirmed
+		await h.plugin.handleGutterClick(h.cm, 6, { shiftKey: true }); // 连标 4..6
+		v = h.cm.state.field(S.nrStateField);
+		for (let i = 4; i <= 6; i++) {
+			assertEq(v.effective[i].statusId, 'confirmed', `cleared 后按住 Shift 起标节点 ${i} 应为 confirmed`);
+		}
+
+		// clearAll 重置锚点：清空后全程按住 Shift 点起点 4 与终点 6 立即生效
+		h.plugin.store.removeBackup = async () => {};
+		await h.plugin.clearAll(h.view, 'all');
+		assertEq(h.plugin.lastGutterAnchor, null, 'clearAll 应重置 lastGutterAnchor');
+		await h.plugin.handleGutterClick(h.cm, 4, { shiftKey: true });
+		await h.plugin.handleGutterClick(h.cm, 6, { shiftKey: true });
+		v = h.cm.state.field(S.nrStateField);
+		for (let i = 4; i <= 6; i++) {
+			assertEq(v.effective[i].statusId, 'confirmed', `clearAll 后全程按住 Shift 节点 ${i} 应为 confirmed`);
+		}
+	});
+
+	await checkAsync('paragraphSplit 在 blank / single / auto 间实时切换并重水合标记', async () => {
+		const transcript = 'Speaker1 00:02\n第一句。\nSpeaker2 00:03\n第二句。';
+		const h = makePluginHarness(transcript, 0, 0);
+		h.plugin.app.vault.getConfig = (k) => (k === 'strictLineBreaks' ? false : undefined);
+
+		// blank：4 行合并为 1 块
+		h.plugin.settings.paragraphSplit = 'blank';
+		h.plugin.refreshView(h.view);
+		let v = h.cm.state.field(S.nrStateField);
+		assertEq(v.nodes.length, 1, 'blank 模式应合并为 1 块');
+		await h.plugin.setBlockStatus(h.cm, 0, 'pending');
+
+		// single：拆成 4 块并保留原有标记（重锚到首行）
+		h.plugin.settings.paragraphSplit = 'single';
+		h.plugin.refreshView(h.view);
+		v = h.cm.state.field(S.nrStateField);
+		assertEq(v.nodes.length, 4, 'single 模式应拆为 4 块');
+		assertEq(v.effective[0].statusId, 'pending', '切换后原有标记应重水合到首块');
+
+		// auto + strictLineBreaks: true → 合并回 1 块
+		h.plugin.app.vault.getConfig = (k) => (k === 'strictLineBreaks' ? true : undefined);
+		h.plugin.settings.paragraphSplit = 'auto';
+		h.plugin.refreshView(h.view);
+		v = h.cm.state.field(S.nrStateField);
+		assertEq(v.nodes.length, 1, 'auto 且开启严格换行时应合并为 1 块');
+		assertEq(v.effective[0].statusId, 'pending', '合并后标记仍应保留');
+
+		// auto + strictLineBreaks: false → 拆回 4 块
+		h.plugin.app.vault.getConfig = (k) => (k === 'strictLineBreaks' ? false : undefined);
+		h.plugin.refreshView(h.view);
+		v = h.cm.state.field(S.nrStateField);
+		assertEq(v.nodes.length, 4, 'auto 且关闭严格换行时应拆为 4 块');
+	});
 }
 
 /* ==========================================================================

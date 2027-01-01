@@ -88,6 +88,8 @@ const NR_DEFAULT_SETTINGS = {
 	memoCustomPos: null,
 	/** 外部改写文档后，是否把阅读位置恢复到原来的段落 */
 	preserveScrollOnExternalEdit: true,
+	/** 普通自然段切分方式：'auto'（跟随严格换行）| 'single'（每次回车独立成段）| 'blank'（仅空行分段） */
+	paragraphSplit: 'auto',
 	/** 「复制导出」默认选项与自定义 AI 提示词（留空则使用当前语言内置默认） */
 	exportOptions: {
 		includeMemo: true,
@@ -426,8 +428,8 @@ const NR_I18N = {
 		'action.enable': 'Enable review mode',
 
 		// Gutter & hover capsule
-		'gutter.tipLabeled': '{label} (click to toggle "{done}", hover to change)',
-		'gutter.tipEmpty': 'Click to mark "{done}", hover for more statuses or notes',
+		'gutter.tipLabeled': '{label} (click to toggle "{done}", Shift+click another block for range, hover to change)',
+		'gutter.tipEmpty': 'Click to mark "{done}" (Shift+click another block for range), hover for more',
 		'capsule.note': 'Add or edit block note',
 		'capsule.unmarkInherited': 'Unmark this block only (keeps parent)',
 		'capsule.unmarkExplicit': 'Clear this block status',
@@ -654,11 +656,16 @@ const NR_I18N = {
 		'settings.gutterGapToNumbers': 'Distance between the dot and line numbers (px).',
 		'settings.gutterGapToText': 'Distance between the dot and note text (px). Too small may overlap fold arrows.',
 		'settings.barGapName': 'Gap between status bar and text',
-		'settings.barGapDesc': 'Extra horizontal space (px) between the left status bar and plain paragraphs or headings. Set to 0 to use theme default.',
+		'settings.barGapDesc': 'Extra horizontal space (px) between the left status bar and note content. Set to 0 to use theme default.',
 		'settings.hoverDelayName': 'Status menu hover delay',
 		'settings.hoverDelayDesc': 'Milliseconds to wait before opening the status menu when hovering a dot.',
 		'settings.preserveScrollName': 'Preserve reading position on external edits',
 		'settings.preserveScrollDesc': 'Keep the viewport anchored to the same block when an external tool updates the file.',
+		'settings.paragraphSplitName': 'Plain paragraph splitting',
+		'settings.paragraphSplitDesc': 'How consecutive plain-text lines without blank lines are split into review blocks.',
+		'settings.paragraphSplitAuto': 'Follow Obsidian "Strict line breaks" (default)',
+		'settings.paragraphSplitSingle': 'Every line break starts a new block (for notes without blank lines)',
+		'settings.paragraphSplitBlank': 'Blank lines only (merge consecutive plain lines)',
 		'settings.headingAi': 'AI & copy export',
 		'settings.aiPromptName': 'Prompt template for clipboard copy',
 		'settings.aiPromptDesc': 'Prepended when "Prepend prompt header" is checked in the summary drawer copy menu. Leave blank or click Reset default to restore the built-in AI revision prompt.',
@@ -745,8 +752,8 @@ const NR_I18N = {
 		'action.enable': '开启审阅模式',
 
 		// 边槽与胶囊
-		'gutter.tipLabeled': '{label}（单击切换「{done}」，悬停修改）',
-		'gutter.tipEmpty': '单击标为「{done}」，悬停选择其他状态或写备注',
+		'gutter.tipLabeled': '{label}（单击切换「{done}」，再 Shift+单击另一行连标区间，悬停修改）',
+		'gutter.tipEmpty': '单击标为「{done}」（再 Shift+单击另一行连标区间），悬停更多',
 		'capsule.note': '为整段写备注',
 		'capsule.unmarkInherited': '单独取消本段状态（不影响上级）',
 		'capsule.unmarkExplicit': '清除本段状态',
@@ -973,11 +980,16 @@ const NR_I18N = {
 		'settings.gutterGapToNumbers': '圆点到行号的距离（像素）。',
 		'settings.gutterGapToText': '圆点到正文的距离（像素）。过小时标题的折叠三角可能压到圆点。',
 		'settings.barGapName': '状态竖线与正文的间距',
-		'settings.barGapDesc': '为纯文本段落和标题预留左侧状态竖线到文字的呼吸间距（像素）。设为 0 则保持主题默认。',
+		'settings.barGapDesc': '预留左侧状态竖线到正文的呼吸间距（像素）。设为 0 则保持主题默认。',
 		'settings.hoverDelayName': '悬停展开状态菜单延迟',
 		'settings.hoverDelayDesc': '鼠标停在左侧圆点后，等待多久展开状态菜单（毫秒）。',
 		'settings.preserveScrollName': '外部修改文档后保持阅读位置',
 		'settings.preserveScrollDesc': '文档被外部工具改写刷新时，自动回到当前阅读位置，避免跳回开头。',
+		'settings.paragraphSplitName': '普通段落切分方式',
+		'settings.paragraphSplitDesc': '控制无空行分隔的连续普通文本行如何切分为可标记段落。',
+		'settings.paragraphSplitAuto': '跟随 Obsidian「严格换行」设置（默认）',
+		'settings.paragraphSplitSingle': '每次回车独立成段（适合无空行长文）',
+		'settings.paragraphSplitBlank': '仅空行分段（连续普通行合并为一段）',
 		'settings.headingAi': 'AI 协作与复制导出',
 		'settings.aiPromptName': '剪贴板前置提示词',
 		'settings.aiPromptDesc': '在汇总面板勾选「附带前置提示词」复制时加在开头；留空或点击恢复默认即可还原内置 AI 修订指令。',
@@ -1312,6 +1324,21 @@ function nrNativeLineNumbersOn(app, cm) {
 	return false;
 }
 
+/** 是否按单回车切分普通自然段（auto 时跟随 Obsidian 的 strictLineBreaks 设置） */
+function nrShouldSplitSingleLine(app, mode) {
+	if (mode === 'single') return true;
+	if (mode === 'blank') return false;
+	try {
+		const vault = app && app.vault;
+		if (vault && typeof vault.getConfig === 'function') {
+			return vault.getConfig('strictLineBreaks') !== true;
+		}
+	} catch (e) {
+		/* 老版本无此 API */
+	}
+	return true;
+}
+
 /**
  * 把外观相关的 CSS 变量写到 .cm-editor 上。
  *
@@ -1489,9 +1516,11 @@ function nrIsBlockStarter(line) {
 /**
  * 解析 Markdown 文本为有序 BlockNode[]（已建树）。
  * @param {string} text
+ * @param {{singleLineParagraphs?: boolean}} [opts]
  * @returns {Array<object>}
  */
-function nrParseBlocks(text) {
+function nrParseBlocks(text, opts) {
+	const singleLineParagraphs = !!(opts && opts.singleLineParagraphs);
 	const { lines, starts } = nrSplitLines(text);
 	const n = lines.length;
 	const raw = [];
@@ -1619,11 +1648,13 @@ function nrParseBlocks(text) {
 		{
 			const indent = nrCalcIndentCols(line);
 			let end = i;
-			while (end + 1 < n) {
-				const next = lines[end + 1];
-				if (!next.trim()) break;
-				if (nrIsBlockStarter(next)) break;
-				end += 1;
+			if (!singleLineParagraphs) {
+				while (end + 1 < n) {
+					const next = lines[end + 1];
+					if (!next.trim()) break;
+					if (nrIsBlockStarter(next)) break;
+					end += 1;
+				}
 			}
 			raw.push({ type: 'paragraph', startLine: i, endLine: end, headingLevel: 0, indentCols: indent });
 			i = end + 1;
@@ -3159,7 +3190,15 @@ function nrHydrateInline(text, nodes, marks) {
 
 function nrMakeValue(doc, patch, state) {
 	const text = doc.toString();
-	const nodes = nrParseBlocks(text);
+	const singleLineParagraphs =
+		'singleLineParagraphs' in patch
+			? patch.singleLineParagraphs === true
+			: !!(
+					NR_RUNTIME.plugin &&
+					NR_RUNTIME.plugin.shouldSplitSingleLine &&
+					NR_RUNTIME.plugin.shouldSplitSingleLine()
+			  );
+	const nodes = nrParseBlocks(text, { singleLineParagraphs });
 	const marks = (patch.marks || []).map(nrCloneMark);
 	nrHydrateMarks(nodes, marks);
 	const inlineMarks = (patch.inlineMarks || []).map(nrCloneMark);
@@ -3171,6 +3210,7 @@ function nrMakeValue(doc, patch, state) {
 			dim: patch.dim === true,
 			autoMark: patch.autoMark === true,
 			noteMemo: typeof patch.noteMemo === 'string' ? patch.noteMemo : '',
+			singleLineParagraphs,
 			externalBulk: false,
 			externalDrop: null,
 			statuses: patch.statuses || NR_DEFAULT_STATUSES,
@@ -3198,23 +3238,37 @@ function nrApplyPatch(value, patch, state) {
 		next.statusSig = nrStatusSignature(patch.statuses);
 	}
 
-	// 关闭期间跳过了全量解析：一旦要显示或落标，先用最新文档重建段落树
+	const splitChanged =
+		'singleLineParagraphs' in patch &&
+		(patch.singleLineParagraphs === true) !== !!value.singleLineParagraphs;
+	if (splitChanged) next.singleLineParagraphs = patch.singleLineParagraphs === true;
+
+	// 关闭期间跳过了全量解析：一旦要显示、落标或切换段落切分方式，先用最新文档重建段落树
 	const wantsData =
 		patch.enabled === true ||
 		(patch.marks && patch.marks.length > 0) ||
 		(patch.inlineMarks && patch.inlineMarks.length > 0);
-	if (next.nodesStale && wantsData) {
-		next.nodes = nrParseBlocks(state.doc.toString());
+	let reparsedText = null;
+	if (splitChanged || (next.nodesStale && wantsData)) {
+		reparsedText = state.doc.toString();
+		next.nodes = nrParseBlocks(reparsedText, { singleLineParagraphs: !!next.singleLineParagraphs });
 		next.nodesStale = false;
 	}
 
 	if ('marks' in patch) {
 		next.marks = (patch.marks || []).map(nrCloneMark);
 		nrHydrateMarks(next.nodes, next.marks);
+	} else if (splitChanged) {
+		next.marks = value.marks.map(nrCloneMark);
+		nrHydrateMarks(next.nodes, next.marks);
 	}
 	if ('inlineMarks' in patch) {
-		const text = state.doc.toString();
+		const text = reparsedText === null ? state.doc.toString() : reparsedText;
 		next.inlineMarks = (patch.inlineMarks || []).map(nrCloneMark);
+		nrHydrateInline(text, next.nodes, next.inlineMarks);
+	} else if (splitChanged) {
+		const text = reparsedText === null ? state.doc.toString() : reparsedText;
+		next.inlineMarks = value.inlineMarks.map(nrCloneMark);
 		nrHydrateInline(text, next.nodes, next.inlineMarks);
 	}
 	if ('pulse' in patch) next.pulse = patch.pulse || null;
@@ -3290,7 +3344,7 @@ function nrApplyDocChange(value, tr) {
 	});
 	const oldLen = tr.startState.doc.length;
 	const text = tr.state.doc.toString();
-	const nodes = nrParseBlocks(text);
+	const nodes = nrParseBlocks(text, { singleLineParagraphs: !!value.singleLineParagraphs });
 	const mapper = nrBuildOffsetMapper(changes);
 	const bulk = nrIsBulkExternalChange(tr, changes, oldLen, mapper);
 
@@ -3845,6 +3899,12 @@ class NrGutterMarker extends nrCMView.GutterMarker {
 		let pressOrigin = null;
 		let suppressClick = false;
 
+		wrap.addEventListener('mousedown', (ev) => {
+			if (ev.shiftKey) {
+				ev.preventDefault();
+				ev.stopPropagation();
+			}
+		});
 		wrap.addEventListener('click', (ev) => {
 			ev.preventDefault();
 			ev.stopPropagation();
@@ -4092,11 +4152,17 @@ function nrShowBlockCapsule(viewOrCm, nodeIndex, anchorEl, opts) {
 		label.textContent = status.label;
 		btn.appendChild(label);
 		if (eff.statusId === status.id && eff.source === 'explicit') btn.classList.add('is-current');
+		btn.addEventListener('mousedown', (ev) => {
+			if (ev.shiftKey) {
+				ev.preventDefault();
+				ev.stopPropagation();
+			}
+		});
 		btn.addEventListener('click', (ev) => {
 			ev.preventDefault();
 			ev.stopPropagation();
 			nrHideBlockCapsule();
-			plugin.setBlockStatus(view, nodeIndex, status.id);
+			plugin.setBlockStatus(view, nodeIndex, status.id, { shiftKey: !!ev.shiftKey });
 		});
 		group.appendChild(btn);
 	}
@@ -4131,11 +4197,17 @@ function nrShowBlockCapsule(viewOrCm, nodeIndex, anchorEl, opts) {
 		unmarkBtn.title = unmarkTip;
 		unmarkBtn.setAttribute('aria-label', unmarkTip);
 		nrMountIcon(unmarkBtn, 'circle-off', '');
+		unmarkBtn.addEventListener('mousedown', (ev) => {
+			if (ev.shiftKey) {
+				ev.preventDefault();
+				ev.stopPropagation();
+			}
+		});
 		unmarkBtn.addEventListener('click', (ev) => {
 			ev.preventDefault();
 			ev.stopPropagation();
 			nrHideBlockCapsule();
-			plugin.setBlockStatus(view, nodeIndex, NR_UNMARKED);
+			plugin.setBlockStatus(view, nodeIndex, NR_UNMARKED, { shiftKey: !!ev.shiftKey });
 		});
 		el.appendChild(unmarkBtn);
 	}
@@ -7900,6 +7972,23 @@ class NrSettingsTab extends PluginSettingTab {
 		// 3. 页边与审阅体验
 		new Setting(containerEl).setName(nrT('settings.headingReview')).setHeading();
 
+		new Setting(containerEl)
+			.setName(nrT('settings.paragraphSplitName'))
+			.setDesc(nrT('settings.paragraphSplitDesc'))
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOption('auto', nrT('settings.paragraphSplitAuto'))
+					.addOption('single', nrT('settings.paragraphSplitSingle'))
+					.addOption('blank', nrT('settings.paragraphSplitBlank'))
+					.setValue(this.plugin.settings.paragraphSplit || 'auto')
+					.onChange(async (value) => {
+						this.plugin.settings.paragraphSplit =
+							value === 'single' || value === 'blank' ? value : 'auto';
+						await this.plugin.saveSettings();
+						this.plugin.refreshAllViews();
+					})
+			);
+
 		this._autoNoteDropdown = null;
 		new Setting(containerEl)
 			.setName(nrT('settings.autoNoteStatusName'))
@@ -8434,10 +8523,11 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		// 新实例会误判「已加载」而跳过读盘，随后用空状态覆盖磁盘。
 		this.cmBindings = new WeakMap();
 		this.lastClear = null;
+		this.lastGutterAnchor = null;
 		this._syncTimer = nrTimerSlot();
 
 		NR_RUNTIME.plugin = this;
-		NR_RUNTIME.onGutterClick = (view, nodeIndex) => this.handleGutterClick(view, nodeIndex);
+		NR_RUNTIME.onGutterClick = (view, nodeIndex, ev) => this.handleGutterClick(view, nodeIndex, ev);
 		NR_RUNTIME.onGutterHover = (view, nodeIndex, el, entering, ev) =>
 			this.handleGutterHover(view, nodeIndex, el, entering, ev);
 
@@ -8542,6 +8632,7 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		NR_RUNTIME.plugin = null;
 		NR_RUNTIME.onGutterClick = null;
 		NR_RUNTIME.onGutterHover = null;
+		this.lastGutterAnchor = null;
 	}
 
 	/* ---------------------------------------------------------------- 设置 */
@@ -8644,6 +8735,9 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		if (typeof merged.preserveScrollOnExternalEdit !== 'boolean') {
 			merged.preserveScrollOnExternalEdit = true;
 		}
+		if (merged.paragraphSplit !== 'single' && merged.paragraphSplit !== 'blank') {
+			merged.paragraphSplit = 'auto';
+		}
 		const rawExport =
 			raw.exportOptions && typeof raw.exportOptions === 'object'
 				? raw.exportOptions
@@ -8743,6 +8837,11 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 	/** Obsidian 是否开启了原生行号 */
 	nativeLineNumbersOn(cm) {
 		return nrNativeLineNumbersOn(this.app, cm);
+	}
+
+	/** 当前是否应按单回车切分普通自然段 */
+	shouldSplitSingleLine() {
+		return nrShouldSplitSingleLine(this.app, this.settings && this.settings.paragraphSplit);
 	}
 
 	/** 同步边槽布局（圆点在行号左/右、是否隐藏行号） */
@@ -8848,8 +8947,18 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		const value = nrViewState(view);
 		// 设置页改了状态名称/颜色/图标：把新配置推进编辑器，装饰会随之重建。
 		// 签名在保存设置时算一次，这里只做字符串比较，不再每次 stringify。
-		if (cm && value && value.statusSig !== this.statusSignature()) {
-			cm.dispatch({ effects: nrEffectPatch.of({ statuses: this.settings.statuses }) });
+		const wantSingleLine = this.shouldSplitSingleLine();
+		if (
+			cm &&
+			value &&
+			(value.statusSig !== this.statusSignature() || !!value.singleLineParagraphs !== wantSingleLine)
+		) {
+			cm.dispatch({
+				effects: nrEffectPatch.of({
+					statuses: this.settings.statuses,
+					singleLineParagraphs: wantSingleLine,
+				}),
+			});
 			return;
 		}
 		const enabled = !!(value && value.enabled);
@@ -8947,6 +9056,7 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 				autoMark: data.autoMarkOnScroll === true,
 				noteMemo: typeof data.noteMemo === 'string' ? data.noteMemo : '',
 				statuses: this.settings.statuses,
+				singleLineParagraphs: this.shouldSplitSingleLine(),
 				marks: data.blockMarks || [],
 				inlineMarks: data.inlineMarks || [],
 			}),
@@ -9157,20 +9267,34 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		this.refreshView(view);
 	}
 
-	async setBlockStatus(view, nodeIndex, statusId) {
+	async setBlockStatus(view, nodeIndex, statusId, opts) {
 		view = this.resolveMarkdownView(view);
 		if (!view) return;
 		if (!(await this.ensureReady(view))) return;
 		const cm = view.editor.cm;
 		const value = cm.state.field(nrStateField);
 		if (nodeIndex < 0 || nodeIndex >= value.nodes.length) return;
+		if (opts && opts.shiftKey) {
+			const anchor = this.lastGutterAnchor;
+			if (
+				anchor &&
+				view.file &&
+				anchor.path === view.file.path &&
+				anchor.nodeIndex >= 0 &&
+				anchor.nodeIndex < value.nodes.length
+			) {
+				return this.setBlockStatusRange(view, anchor.nodeIndex, nodeIndex, statusId);
+			}
+		}
 		const marks = value.marks.map(nrCloneMark);
 		const existing = marks.find((m) => m._nodeIndex === nodeIndex);
 		const target = statusId;
+		let cleared = false;
 
 		if (existing && existing.statusId === target) {
 			existing.statusId = null;
 			existing.updatedAt = Date.now();
+			cleared = true;
 			if (!existing.note) {
 				const at = marks.indexOf(existing);
 				if (at >= 0) marks.splice(at, 1);
@@ -9184,6 +9308,61 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			marks.push(this.makeBlockMark(node, target));
 		}
 		this.dispatchMarks(view, marks);
+		if (view.file) this.lastGutterAnchor = { path: view.file.path, nodeIndex, cleared };
+	}
+
+	async setBlockStatusRange(view, fromIndex, toIndex, statusId) {
+		view = this.resolveMarkdownView(view);
+		if (!view) return;
+		if (!(await this.ensureReady(view))) return;
+		const cm = view.editor.cm;
+		const value = cm.state.field(nrStateField);
+		const len = value.nodes.length;
+		if (!len || fromIndex < 0 || fromIndex >= len || toIndex < 0 || toIndex >= len) return;
+
+		const lo = Math.min(fromIndex, toIndex);
+		const hi = Math.max(fromIndex, toIndex);
+		const now = Date.now();
+		const marks = value.marks.map(nrCloneMark);
+		const byIdx = new Map();
+		for (const m of marks) {
+			if (m._nodeIndex >= 0) byIdx.set(m._nodeIndex, m);
+		}
+		const pruned = new Set();
+
+		const hasAncestorInRange = (idx) => {
+			let p = value.nodes[idx].parentIndex;
+			let guard = 0;
+			while (p !== null && p !== undefined && guard < 10000) {
+				guard += 1;
+				if (p >= lo && p <= hi) return true;
+				p = value.nodes[p].parentIndex;
+			}
+			return false;
+		};
+
+		for (let i = lo; i <= hi; i++) {
+			const existing = byIdx.get(i);
+			if (statusId === null || hasAncestorInRange(i)) {
+				if (existing) {
+					existing.statusId = null;
+					existing.updatedAt = now;
+					if (!existing.note) pruned.add(existing);
+				}
+			} else if (existing) {
+				existing.statusId = statusId;
+				existing.resolved = false;
+				existing.updatedAt = now;
+			} else {
+				const created = this.makeBlockMark(value.nodes[i], statusId);
+				marks.push(created);
+				byIdx.set(i, created);
+			}
+		}
+
+		const nextMarks = pruned.size ? marks.filter((m) => !pruned.has(m)) : marks;
+		this.dispatchMarks(view, nextMarks);
+		if (view.file) this.lastGutterAnchor = { path: view.file.path, nodeIndex: toIndex, cleared: statusId === null };
 	}
 
 	async setBlockNote(view, nodeIndex, text, markId) {
@@ -10427,6 +10606,7 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		}
 
 		this.lastClear = snapshot;
+		this.lastGutterAnchor = null;
 		const patch = { marks, inlineMarks: inline, enabled, noteMemo, statuses: this.settings.statuses };
 		if (mode !== 'confirmed') {
 			patch.dim = false;
@@ -10495,13 +10675,28 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 
 	/* ------------------------------------------------------------ 边槽交互 */
 
-	handleGutterClick(view, nodeIndex) {
+	handleGutterClick(view, nodeIndex, ev) {
 		const doneId = this.doneStatusId();
 		if (!doneId) {
 			new Notice(nrT('notice.noDoneStatus'));
 			return;
 		}
-		this.setBlockStatus(view, nodeIndex, doneId);
+		if (ev && ev.shiftKey) {
+			const mdView = this.resolveMarkdownView(view);
+			const anchor = this.lastGutterAnchor;
+			if (anchor && mdView && mdView.file && anchor.path === mdView.file.path) {
+				if (anchor.cleared) {
+					const val = mdView.editor && mdView.editor.cm && mdView.editor.cm.state.field(nrStateField, false);
+					const eff = val && val.effective ? val.effective[nodeIndex] : null;
+					if (!eff || !eff.statusId) {
+						return this.setBlockStatus(mdView, nodeIndex, doneId);
+					}
+					return this.setBlockStatusRange(mdView, anchor.nodeIndex, nodeIndex, null);
+				}
+				return this.setBlockStatusRange(mdView, anchor.nodeIndex, nodeIndex, doneId);
+			}
+		}
+		return this.setBlockStatus(view, nodeIndex, doneId);
 	}
 
 	handleGutterHover(view, nodeIndex, el, entering, ev) {

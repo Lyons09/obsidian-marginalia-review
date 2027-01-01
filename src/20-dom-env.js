@@ -259,6 +259,21 @@ function nrNativeLineNumbersOn(app, cm) {
 	return false;
 }
 
+/** 是否按单回车切分普通自然段（auto 时跟随 Obsidian 的 strictLineBreaks 设置） */
+function nrShouldSplitSingleLine(app, mode) {
+	if (mode === 'single') return true;
+	if (mode === 'blank') return false;
+	try {
+		const vault = app && app.vault;
+		if (vault && typeof vault.getConfig === 'function') {
+			return vault.getConfig('strictLineBreaks') !== true;
+		}
+	} catch (e) {
+		/* 老版本无此 API */
+	}
+	return true;
+}
+
 /**
  * 把外观相关的 CSS 变量写到 .cm-editor 上。
  *

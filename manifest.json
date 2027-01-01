@@ -1,7 +1,7 @@
 {
 	"id": "marginalia-review",
 	"name": "Marginalia Review",
-	"version": "1.0.2",
+	"version": "1.0.3",
 	"minAppVersion": "1.8.0",
 	"description": "Review, highlight, and annotate long Markdown notes without modifying the text. Track reading progress by paragraph, add margin notes, inline comments, and a floating memo, and export AI-ready feedback.",
 	"author": "Lyons09",

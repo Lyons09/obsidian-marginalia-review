@@ -154,6 +154,23 @@ class NrSettingsTab extends PluginSettingTab {
 		// 3. 页边与审阅体验
 		new Setting(containerEl).setName(nrT('settings.headingReview')).setHeading();
 
+		new Setting(containerEl)
+			.setName(nrT('settings.paragraphSplitName'))
+			.setDesc(nrT('settings.paragraphSplitDesc'))
+			.addDropdown((dropdown) =>
+				dropdown
+					.addOption('auto', nrT('settings.paragraphSplitAuto'))
+					.addOption('single', nrT('settings.paragraphSplitSingle'))
+					.addOption('blank', nrT('settings.paragraphSplitBlank'))
+					.setValue(this.plugin.settings.paragraphSplit || 'auto')
+					.onChange(async (value) => {
+						this.plugin.settings.paragraphSplit =
+							value === 'single' || value === 'blank' ? value : 'auto';
+						await this.plugin.saveSettings();
+						this.plugin.refreshAllViews();
+					})
+			);
+
 		this._autoNoteDropdown = null;
 		new Setting(containerEl)
 			.setName(nrT('settings.autoNoteStatusName'))

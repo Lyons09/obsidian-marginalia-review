@@ -85,7 +85,7 @@ class NrNoteChipWidget extends nrCMView.WidgetType {
 		el.setAttribute('data-mark-id', this.markId);
 		el.setAttribute('role', 'button');
 		el.setAttribute('tabindex', '0');
-		el.setAttribute('aria-label', nrT('block.noteChipAria', { text: nrTruncate(this.text, 60) }));
+		el.setAttribute('aria-label', nrT('block.noteChipAria', { text: nrTruncate(this.text, 240) }));
 		el.addEventListener('keydown', (ev) => {
 			if (ev.key !== 'Enter' && ev.key !== ' ') return;
 			ev.preventDefault();
@@ -100,7 +100,6 @@ class NrNoteChipWidget extends nrCMView.WidgetType {
 		label.className = 'nr-note-chip-text';
 		label.textContent = nrTruncate(this.text, 24);
 		el.appendChild(label);
-		el.title = this.text;
 		return el;
 	}
 
@@ -322,7 +321,6 @@ class NrGutterMarker extends nrCMView.GutterMarker {
 		const tip = this.label
 			? nrT('gutter.tipLabeled', { label: this.label, done: doneLabel })
 			: nrT('gutter.tipEmpty', { done: doneLabel });
-		wrap.title = tip;
 		wrap.setAttribute('role', 'button');
 		wrap.setAttribute('aria-label', tip);
 
@@ -609,15 +607,23 @@ function nrShowBlockCapsule(viewOrCm, nodeIndex, anchorEl, opts) {
 	noteBtn.className = 'nr-cap-btn nr-cap-btn--note';
 	noteBtn.type = 'button';
 	const noteTip = nrT('capsule.note');
-	noteBtn.title = noteTip;
 	noteBtn.setAttribute('aria-label', noteTip);
 	nrMountIcon(noteBtn, 'message-square', '');
 	if (mark && mark.note) noteBtn.classList.add('has-note');
+	noteBtn.addEventListener('mousedown', (ev) => {
+		ev.preventDefault();
+		ev.stopPropagation();
+	});
 	noteBtn.addEventListener('click', (ev) => {
 		ev.preventDefault();
 		ev.stopPropagation();
+		const liveAnchor = (anchor && anchor.isConnected ? anchor : nrFindDotEl(view, nodeIndex)) || noteBtn;
+		const rect =
+			liveAnchor && typeof liveAnchor.getBoundingClientRect === 'function'
+				? liveAnchor.getBoundingClientRect()
+				: null;
 		nrHideBlockCapsule();
-		plugin.openBlockNote(view, nodeIndex, anchor);
+		plugin.openBlockNote(view, nodeIndex, liveAnchor === noteBtn ? null : liveAnchor, null, rect);
 	});
 	el.appendChild(noteBtn);
 
@@ -627,7 +633,6 @@ function nrShowBlockCapsule(viewOrCm, nodeIndex, anchorEl, opts) {
 		unmarkBtn.type = 'button';
 		const unmarkTip =
 			eff.source === 'inherited' ? nrT('capsule.unmarkInherited') : nrT('capsule.unmarkExplicit');
-		unmarkBtn.title = unmarkTip;
 		unmarkBtn.setAttribute('aria-label', unmarkTip);
 		nrMountIcon(unmarkBtn, 'circle-off', '');
 		unmarkBtn.addEventListener('mousedown', (ev) => {
@@ -676,7 +681,14 @@ function nrShowBlockCapsule(viewOrCm, nodeIndex, anchorEl, opts) {
 		nrCapsuleMoveHandler = () => doc.removeEventListener('pointermove', onDocMove);
 	}
 
-	const onScroll = () => nrHideBlockCapsule();
+	const startScrollTop = view.scrollDOM ? view.scrollDOM.scrollTop || 0 : 0;
+	const onScroll = () => {
+		if (!view.scrollDOM) {
+			nrHideBlockCapsule();
+			return;
+		}
+		if (Math.abs((view.scrollDOM.scrollTop || 0) - startScrollTop) > 8) nrHideBlockCapsule();
+	};
 	view.scrollDOM.addEventListener('scroll', onScroll, { passive: true });
 	nrCapsuleScrollHandler = () => view.scrollDOM.removeEventListener('scroll', onScroll);
 }

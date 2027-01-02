@@ -33,7 +33,6 @@ function nrIconButton(doc, icon, title, className) {
 	const btn = doc.createElement('button');
 	btn.className = className || 'nr-tool';
 	btn.type = 'button';
-	btn.title = title;
 	btn.setAttribute('aria-label', title);
 	nrMountIcon(btn, icon, title ? title.slice(0, 1) : '');
 	return btn;
@@ -93,6 +92,7 @@ function nrEnsureViewShell(plugin, view) {
 		drawerSig: '',
 		drawerOpen: false,
 		tab: 'todo',
+		commentFilter: 'all',
 		renderComp: null,
 	};
 	view.__nrShell = shell;
@@ -163,13 +163,26 @@ function nrEnsureViewShell(plugin, view) {
 				}
 				return;
 			}
+			if (act === 'comment-filter') {
+				const nextFilter = actionBtn.getAttribute('data-filter');
+				if (view.__nrShell && (nextFilter === 'all' || nextFilter === 'open' || nextFilter === 'resolved')) {
+					view.__nrShell.commentFilter = nextFilter;
+					view.__nrShell.drawerSig = '';
+					nrRefreshDrawer(plugin, view);
+				}
+				return;
+			}
 
 			// 卡片级动作
 			const card = actionBtn.closest('.nr-card');
 			if (!card) return;
 			const kind = card.getAttribute('data-kind');
 			const id = card.getAttribute('data-id');
-			if (act === 'resolve') plugin.resolveItem(view, kind, id);
+			if (act === 'resolve') {
+				plugin.resolveItem(view, kind, id, {
+					noteOnly: !!(view.__nrShell && view.__nrShell.tab === 'comments'),
+				});
+			}
 			else if (act === 'edit') plugin.editItem(view, kind, id, actionBtn);
 			else if (act === 'delete') plugin.deleteItem(view, kind, id);
 			return;
@@ -236,6 +249,7 @@ function nrRemoveViewShell(view) {
 		shell.contentEl.classList.remove('nr-shell-on');
 		shell.contentEl.classList.remove('nr-drawer-open');
 		shell.contentEl.classList.remove('nr-drawer-overlay');
+		shell.contentEl.classList.remove('nr-topbar-empty');
 		if (shell.contentEl.style && shell.contentEl.style.removeProperty) {
 			shell.contentEl.style.removeProperty('--nr-drawer-width');
 		}
@@ -257,14 +271,27 @@ function nrGetTopbarTools(plugin) {
 	return out;
 }
 
+function nrIsTopbarChipVisible(plugin, key) {
+	const raw = plugin && plugin.settings && plugin.settings.topbarChips;
+	if (!raw || typeof raw !== 'object') return true;
+	return raw[key] !== false;
+}
+
 function nrRefreshTopbar(plugin, view, value) {
 	const shell = view.__nrShell;
 	if (!shell) return;
 	const { doc } = nrGetDomEnv(shell.topbar);
 	const progress = value.progress;
 	const counts = progress.counts || {};
-	// 只有「带文字且未解决」的划词批注才算待处理；纯高亮不进待办计数
+	// 只有「带文字且未解决」的划词批注和可跳转的段落备注计入顶栏批注计数；纯高亮不进待办计数
 	const inlineOpen = value.inlineMarks.filter((m) => nrInlineIsPending(m)).length;
+	const inlineJumpableOpen = value.inlineMarks.filter(
+		(m) => nrInlineIsPending(m) && !m.isOrphaned && typeof m._from === 'number'
+	).length;
+	const blockNotesOpen = (value.marks || []).filter(
+		(m) => m._nodeIndex >= 0 && String(m.note || '').trim() && !m.resolved
+	).length;
+	const commentsOpen = blockNotesOpen + inlineJumpableOpen;
 
 	const countSig = Object.keys(counts)
 		.sort()
@@ -281,6 +308,9 @@ function nrRefreshTopbar(plugin, view, value) {
 		);
 	const vis = nrGetTopbarTools(plugin);
 	const toolsSig = NR_TOPBAR_TOOLS.map((t) => (vis[t.id] ? '1' : '0')).join('');
+	const nonDoneIds = (value.statuses || []).filter((s) => !s.countsAsDone).map((s) => s.id);
+	const chipKeys = ['progress', 'unmarked'].concat(nonDoneIds, ['comments']);
+	const chipsSig = chipKeys.map((k) => (nrIsTopbarChipVisible(plugin, k) ? '1' : '0')).join('');
 	const sig = [
 		nrGetLocale(),
 		value.statusSig || '',
@@ -290,6 +320,7 @@ function nrRefreshTopbar(plugin, view, value) {
 		countSig,
 		progress.unmarked,
 		inlineOpen,
+		commentsOpen,
 		value.dim ? 1 : 0,
 		value.autoMark ? 1 : 0,
 		value.inlineMarks.length,
@@ -298,6 +329,7 @@ function nrRefreshTopbar(plugin, view, value) {
 		memoOpen ? 1 : 0,
 		shell.drawerOpen ? 1 : 0,
 		toolsSig,
+		chipsSig,
 	].join('|');
 	if (shell.topSig === sig) return;
 	shell.topSig = sig;
@@ -305,49 +337,51 @@ function nrRefreshTopbar(plugin, view, value) {
 	const bar = shell.topbar;
 	bar.textContent = '';
 
-	const left = doc.createElement('div');
-	left.className = 'nr-topbar-progress';
+	if (nrIsTopbarChipVisible(plugin, 'progress')) {
+		const left = doc.createElement('div');
+		left.className = 'nr-topbar-progress';
 
-	const progressLabel = nrFormatProgressLabel(progress, value.statuses, { inlineOpen });
-	const track = doc.createElement('div');
-	track.className = 'nr-progress-track';
-	track.setAttribute('role', 'progressbar');
-	track.setAttribute('aria-valuemin', '0');
-	track.setAttribute('aria-valuemax', '100');
-	track.setAttribute('aria-valuenow', String(progress.percent));
-	track.setAttribute('aria-label', progressLabel);
-	const fill = doc.createElement('div');
-	fill.className = 'nr-progress-fill';
-	fill.style.width = `${progress.percent}%`;
-	if (progress.percent >= 100) fill.classList.add('is-full');
-	track.appendChild(fill);
-	left.appendChild(track);
+		const progressLabel = nrFormatProgressLabel(progress, value.statuses, { inlineOpen });
+		const track = doc.createElement('div');
+		track.className = 'nr-progress-track';
+		track.setAttribute('role', 'progressbar');
+		track.setAttribute('aria-valuemin', '0');
+		track.setAttribute('aria-valuemax', '100');
+		track.setAttribute('aria-valuenow', String(progress.percent));
+		track.setAttribute('aria-label', progressLabel);
+		const fill = doc.createElement('div');
+		fill.className = 'nr-progress-fill';
+		fill.style.width = `${progress.percent}%`;
+		if (progress.percent >= 100) fill.classList.add('is-full');
+		track.appendChild(fill);
+		left.appendChild(track);
 
-	const allDone =
-		progress.total > 0 && progress.done >= progress.total && progress.unresolvedNotes === 0 && inlineOpen === 0;
-	if (allDone) {
-		const doneIco = doc.createElement('span');
-		doneIco.className = 'nr-progress-ico';
-		nrMountIcon(doneIco, 'check-circle-2', '');
-		left.appendChild(doneIco);
+		const allDone =
+			progress.total > 0 && progress.done >= progress.total && progress.unresolvedNotes === 0 && inlineOpen === 0;
+		if (allDone) {
+			const doneIco = doc.createElement('span');
+			doneIco.className = 'nr-progress-ico';
+			nrMountIcon(doneIco, 'check-circle-2', '');
+			left.appendChild(doneIco);
+		}
+		const text = doc.createElement('span');
+		text.className = 'nr-progress-text';
+		if (allDone) text.classList.add('is-full');
+		// 文案跟随状态名称与当前语言：单个完成态用它的名字，多个用「已完成 / Done」
+		text.textContent = progressLabel;
+		left.appendChild(text);
+		bar.appendChild(left);
 	}
-	const text = doc.createElement('span');
-	text.className = 'nr-progress-text';
-	if (allDone) text.classList.add('is-full');
-	// 文案跟随状态名称与当前语言：单个完成态用它的名字，多个用「已完成 / Done」
-	text.textContent = progressLabel;
-	left.appendChild(text);
-	bar.appendChild(left);
 
 	const filters = doc.createElement('div');
 	filters.className = 'nr-topbar-filters';
 
-	const mkChip = (filter, label, count, color) => {
+	const mkChip = (filter, label, count, color, ariaLabel) => {
 		const btn = doc.createElement('button');
 		btn.className = 'nr-chip';
 		btn.type = 'button';
 		btn.setAttribute('data-filter', filter);
-		btn.setAttribute('aria-label', nrT('topbar.chipAria', { label, count }));
+		btn.setAttribute('aria-label', ariaLabel || nrT('topbar.chipAria', { label, count }));
 		if (color) {
 			btn.style.setProperty('--nr-chip-color', color);
 			const dot = doc.createElement('span');
@@ -367,14 +401,27 @@ function nrRefreshTopbar(plugin, view, value) {
 		return btn;
 	};
 
-	filters.appendChild(mkChip('unmarked', nrT('topbar.unmarked'), progress.unmarked));
+	if (nrIsTopbarChipVisible(plugin, 'unmarked')) {
+		filters.appendChild(mkChip('unmarked', nrT('topbar.unmarked'), progress.unmarked));
+	}
 	// 每个「非完成态」状态一枚胶囊，完全由 settings.statuses 驱动
 	for (const status of value.statuses) {
 		if (status.countsAsDone) continue;
+		if (!nrIsTopbarChipVisible(plugin, status.id)) continue;
 		filters.appendChild(mkChip(status.id, status.label, counts[status.id] || 0, status.color));
 	}
-	filters.appendChild(mkChip('inline', nrT('topbar.comments'), inlineOpen, null));
-	bar.appendChild(filters);
+	if (nrIsTopbarChipVisible(plugin, 'comments')) {
+		filters.appendChild(
+			mkChip(
+				'inline',
+				nrT('topbar.comments'),
+				commentsOpen,
+				null,
+				nrT('topbar.commentsChipAria', { count: commentsOpen })
+			)
+		);
+	}
+	if (filters.children.length > 0) bar.appendChild(filters);
 
 	const tools = doc.createElement('div');
 	tools.className = 'nr-topbar-tools';
@@ -475,6 +522,10 @@ function nrRefreshTopbar(plugin, view, value) {
 
 	if (normalToolCount > 0 || vis.clear) {
 		bar.appendChild(tools);
+	}
+	const topbarEmpty = bar.children.length === 0;
+	if (shell.contentEl && shell.contentEl.classList) {
+		shell.contentEl.classList.toggle('nr-topbar-empty', topbarEmpty);
 	}
 	const win = nrGetDomEnv(bar).win;
 	if (win && typeof win.requestAnimationFrame === 'function') {
@@ -594,8 +645,8 @@ function nrCollectTodoItems(value) {
 	return items;
 }
 
-/** 汇总所有带文字内容的批注/备注（含已解决与原文已改） */
-function nrCollectCommentItems(value) {
+/** 汇总所有带文字内容的批注/备注（含已解决与原文已改）；可选按 'open' | 'resolved' 过滤 */
+function nrCollectCommentItems(value, filter) {
 	const items = [];
 	for (const mark of value.marks || []) {
 		if (!String(mark.note || '').trim()) continue;
@@ -604,6 +655,7 @@ function nrCollectCommentItems(value) {
 			id: mark.id,
 			nodeIndex: mark._nodeIndex,
 			startLine: mark.startLine || 0,
+			resolved: mark.resolved === true,
 		});
 	}
 	for (const mark of value.inlineMarks || []) {
@@ -613,9 +665,12 @@ function nrCollectCommentItems(value) {
 			id: mark.id,
 			nodeIndex: -1,
 			startLine: mark.startLine || 0,
+			resolved: mark.resolved === true,
 		});
 	}
 	items.sort((a, b) => a.startLine - b.startLine);
+	if (filter === 'open') return items.filter((x) => !x.resolved);
+	if (filter === 'resolved') return items.filter((x) => x.resolved);
 	return items;
 }
 
@@ -709,9 +764,9 @@ function nrCardFor(plugin, view, value, item) {
 			inh.textContent = nrT('drawer.inherited');
 			badgeRow.appendChild(inh);
 		}
-		if (mark && mark.resolved) {
+		if (mark && String(mark.note || '').trim() && mark.resolved) {
 			const done = doc.createElement('span');
-			done.className = 'nr-badge nr-badge--ghost';
+			done.className = 'nr-badge nr-badge--success';
 			done.textContent = nrT('inline.resolvedBadge');
 			badgeRow.appendChild(done);
 		}
@@ -731,7 +786,7 @@ function nrCardFor(plugin, view, value, item) {
 		badgeRow.appendChild(badge);
 		if (inline.resolved) {
 			const ok = doc.createElement('span');
-			ok.className = 'nr-badge nr-badge--ghost';
+			ok.className = 'nr-badge nr-badge--success';
 			ok.textContent = nrT('inline.resolvedBadge');
 			badgeRow.appendChild(ok);
 		}
@@ -740,7 +795,7 @@ function nrCardFor(plugin, view, value, item) {
 		const orphan = doc.createElement('span');
 		orphan.className = 'nr-badge nr-badge--warn';
 		orphan.textContent = nrT('drawer.orphan');
-		orphan.title = nrT('drawer.orphanTip');
+		orphan.setAttribute('aria-label', nrT('drawer.orphanTip'));
 		badgeRow.appendChild(orphan);
 	}
 	if (badgeRow.childNodes.length) main.appendChild(badgeRow);
@@ -748,7 +803,7 @@ function nrCardFor(plugin, view, value, item) {
 	const excerpt = doc.createElement('div');
 	excerpt.className = 'nr-card-excerpt';
 	const excerptText = node
-		? nrTruncate(node.rawHeadLine.replace(/^\s*[-*+]\s+/, ''), 160)
+		? nrTruncate(nrStripMarkdown(node.rawHeadLine) || node.rawHeadLine.trim(), 160)
 		: inline
 		? `「${nrTruncate(inline.selectedText, 120)}」`
 		: mark
@@ -756,7 +811,6 @@ function nrCardFor(plugin, view, value, item) {
 		: '';
 	excerpt.textContent = excerptText;
 	main.appendChild(excerpt);
-	main.setAttribute('aria-label', `${lineTag.textContent} ${excerptText}`.trim());
 
 	const noteText = inline ? inline.comment : mark ? mark.note : '';
 	if (noteText) {
@@ -774,12 +828,14 @@ function nrCardFor(plugin, view, value, item) {
 		const isResolved =
 			item.kind === 'inline'
 				? !!(inline && inline.resolved)
-				: !!(mark && mark.resolved);
+				: shell && shell.tab === 'comments'
+				? !!(mark && mark.resolved)
+				: nrIsBlockActionResolved(value, item.nodeIndex, mark);
 		const resolve = nrMakeIconLabelBtn(
 			doc,
 			isResolved ? 'undo-2' : 'check',
 			isResolved ? nrT('inline.markUnresolved') : nrT('inline.markResolved'),
-			`nr-card-btn${isResolved ? ' is-resolved' : ''}`
+			`nr-card-btn${isResolved ? ' is-resolved' : ' nr-card-btn--resolve'}`
 		);
 		resolve.setAttribute('data-act', 'resolve');
 		resolve.setAttribute('data-resolved', isResolved ? '1' : '0');
@@ -795,7 +851,6 @@ function nrCardFor(plugin, view, value, item) {
 	del.type = 'button';
 	del.setAttribute('data-act', 'delete');
 	const delLabel = nrT('common.delete');
-	del.title = delLabel;
 	del.setAttribute('aria-label', delLabel);
 	nrMountIcon(del, 'trash-2', '');
 	actions.appendChild(del);
@@ -811,11 +866,20 @@ function nrRefreshDrawer(plugin, view) {
 	if (!value) return;
 	const { doc } = nrGetDomEnv(shell.drawer);
 
+	const commentFilter =
+		shell.commentFilter === 'open' || shell.commentFilter === 'resolved' ? shell.commentFilter : 'all';
+	const allComments = nrCollectCommentItems(value);
+	const openComments = allComments.filter((x) => !x.resolved);
+	const resolvedComments = allComments.filter((x) => x.resolved);
 	const items =
 		shell.tab === 'all'
 			? nrCollectAllItems(value)
 			: shell.tab === 'comments'
-			? nrCollectCommentItems(value)
+			? commentFilter === 'open'
+				? openComments
+				: commentFilter === 'resolved'
+				? resolvedComments
+				: allComments
 			: nrCollectTodoItems(value);
 	const memoText = String(value.noteMemo || '').trim();
 	const hasMemo = !!memoText;
@@ -829,7 +893,7 @@ function nrRefreshDrawer(plugin, view) {
 		(exportCfg.includeStatusIds || []).slice().sort().join(','),
 	].join(':');
 	const markSig = nrMarkSignature(value.marks, value.inlineMarks);
-	const sig = `${nrGetLocale()}|${shell.tab}|${value.statusSig || ''}|${markSig}|${items.length}|${nrPathHashHex(memoText)}|${exportSig}`;
+	const sig = `${nrGetLocale()}|${shell.tab}|${commentFilter}|${value.statusSig || ''}|${markSig}|${items.length}|${nrPathHashHex(memoText)}|${exportSig}`;
 	if (shell.drawerSig === sig) return;
 	shell.drawerSig = sig;
 
@@ -855,9 +919,13 @@ function nrRefreshDrawer(plugin, view) {
 	tabs.className = 'nr-drawer-tabs';
 	tabs.setAttribute('role', 'tablist');
 	const todoCount = nrCollectTodoItems(value).length;
-	const commentCount = nrCollectCommentItems(value).length;
+	const commentCount = allComments.length;
+	const tabIds = {};
 	const mkTab = (id, label) => {
 		const btn = doc.createElement('button');
+		const tabId = nrUid('nr_tab');
+		tabIds[id] = tabId;
+		btn.id = tabId;
 		btn.className = 'nr-drawer-tab';
 		btn.type = 'button';
 		btn.setAttribute('role', 'tab');
@@ -873,24 +941,40 @@ function nrRefreshDrawer(plugin, view) {
 	tabs.appendChild(mkTab('all', nrT('drawer.tabAll')));
 	drawer.appendChild(tabs);
 
+	if (shell.tab === 'comments') {
+		const openCount = openComments.length;
+		const resolvedCount = resolvedComments.length;
+		const sub = doc.createElement('div');
+		sub.className = 'nr-drawer-subfilters';
+		sub.setAttribute('role', 'group');
+		sub.setAttribute('aria-labelledby', tabIds.comments);
+		const mkSub = (id, label) => {
+			const btn = doc.createElement('button');
+			btn.className = 'nr-drawer-subfilter';
+			btn.type = 'button';
+			btn.setAttribute('data-act', 'comment-filter');
+			btn.setAttribute('data-filter', id);
+			btn.setAttribute('aria-pressed', commentFilter === id ? 'true' : 'false');
+			if (commentFilter === id) btn.classList.add('is-active');
+			btn.textContent = label;
+			return btn;
+		};
+		sub.appendChild(mkSub('all', nrT('drawer.filterAll', { count: allComments.length })));
+		sub.appendChild(mkSub('open', nrT('drawer.filterOpen', { count: openCount })));
+		sub.appendChild(mkSub('resolved', nrT('drawer.filterResolved', { count: resolvedCount })));
+		drawer.appendChild(sub);
+	}
+
 	const list = doc.createElement('div');
 	list.className = 'nr-drawer-list';
 	list.setAttribute('role', 'tabpanel');
-	list.setAttribute(
-		'aria-label',
-		shell.tab === 'all'
-			? nrT('drawer.tabAll')
-			: shell.tab === 'comments'
-			? nrT('drawer.tabComments', { count: commentCount })
-			: nrT('drawer.tabTodo', { count: todoCount })
-	);
+	list.setAttribute('aria-labelledby', tabIds[shell.tab] || tabIds.todo);
 	if (hasMemo) {
 		const memoCard = doc.createElement('div');
 		memoCard.className = 'nr-memo-card';
 		memoCard.setAttribute('role', 'button');
 		memoCard.setAttribute('tabindex', '0');
 		memoCard.setAttribute('data-act', 'open-memo');
-		memoCard.setAttribute('aria-label', `${nrT('memo.title')} — ${nrT('memo.editHint')}`);
 
 		const memoHead = doc.createElement('div');
 		memoHead.className = 'nr-memo-card-head';
@@ -899,11 +983,15 @@ function nrRefreshDrawer(plugin, view) {
 		nrMountIcon(memoIco, 'notebook-pen', '');
 		memoHead.appendChild(memoIco);
 		const memoTitle = doc.createElement('span');
+		const memoTitleId = nrUid('nr_memo_card_title');
+		memoTitle.id = memoTitleId;
 		memoTitle.className = 'nr-memo-card-title';
 		memoTitle.textContent = nrT('memo.title');
 		memoHead.appendChild(memoTitle);
+		memoCard.setAttribute('aria-labelledby', memoTitleId);
 		const editIco = doc.createElement('span');
 		editIco.className = 'nr-memo-card-edit';
+		editIco.setAttribute('aria-label', nrT('memo.editHint'));
 		nrMountIcon(editIco, 'pencil', '');
 		memoHead.appendChild(editIco);
 		memoCard.appendChild(memoHead);
@@ -921,7 +1009,11 @@ function nrRefreshDrawer(plugin, view) {
 			shell.tab === 'all'
 				? nrT('drawer.emptyAll')
 				: shell.tab === 'comments'
-				? nrT('drawer.emptyComments')
+				? commentFilter === 'open'
+					? nrT('drawer.emptyCommentsOpen')
+					: commentFilter === 'resolved'
+					? nrT('drawer.emptyCommentsResolved')
+					: nrT('drawer.emptyComments')
 				: nrT('drawer.emptyTodo');
 		list.appendChild(empty);
 	} else {
@@ -943,7 +1035,6 @@ function nrRefreshDrawer(plugin, view) {
 	);
 	const copyTip = nrFormatExportTooltip(plugin);
 	copyBtn.setAttribute('data-act', 'copy-export');
-	copyBtn.title = copyTip;
 	copyBtn.setAttribute('aria-label', copyTip);
 	split.appendChild(copyBtn);
 
@@ -955,7 +1046,6 @@ function nrRefreshDrawer(plugin, view) {
 	caretBtn.setAttribute('aria-haspopup', 'dialog');
 	caretBtn.setAttribute('aria-expanded', menuOpen ? 'true' : 'false');
 	const menuLabel = nrT('drawer.exportOptions');
-	caretBtn.title = menuLabel;
 	caretBtn.setAttribute('aria-label', menuLabel);
 	nrMountIcon(caretBtn, 'chevron-up', '▾');
 	split.appendChild(caretBtn);
@@ -1065,6 +1155,7 @@ function nrRefreshViewShell(plugin, view) {
 		if (!nrViewIsSource(view) && view.file && nrIsMemoPopoverOpenFor(view.file.path)) nrCloseActivePopover();
 		if (nrIsExportPopoverOpenFor(view)) nrCloseExportPopover();
 		shell.contentEl.classList.remove('nr-drawer-open');
+		shell.contentEl.classList.remove('nr-topbar-empty');
 		shell.topSig = '';
 		shell.drawerSig = '';
 		if (shell.drawerOpen) {
@@ -1114,9 +1205,8 @@ function nrOpenClearDialog(plugin, view, anchorEl) {
 
 	const counts = value.progress.counts || {};
 	const inlineCount = value.inlineMarks.length;
-	const unresolvedInline = value.inlineMarks.filter((m) => nrInlineIsPending(m)).length;
 	const memoLen = String(value.noteMemo || '').trim().length;
-	const risky = (value.progress.actionableTotal || 0) + unresolvedInline + (memoLen > 0 ? 1 : 0);
+	const risky = nrCollectTodoItems(value).length + (memoLen > 0 ? 1 : 0);
 
 	const el = doc.createElement('div');
 	el.className = 'nr-dialog';
@@ -1157,7 +1247,7 @@ function nrOpenClearDialog(plugin, view, anchorEl) {
 	let unbind = null;
 	let unbindFocusTrap = null;
 	let closed = false;
-	const close = () => {
+	const close = (skipRestore) => {
 		if (closed) return;
 		closed = true;
 		if (unbind) {
@@ -1182,8 +1272,8 @@ function nrOpenClearDialog(plugin, view, anchorEl) {
 		if (el.parentNode) el.parentNode.removeChild(el);
 		if (nrActiveClearDialog && nrActiveClearDialog.el === el) nrActiveClearDialog = null;
 		try {
-			if (prevFocus && prevFocus.isConnected && typeof prevFocus.focus === 'function') {
-				prevFocus.focus();
+			if (!skipRestore && prevFocus && prevFocus.isConnected && typeof prevFocus.focus === 'function') {
+				prevFocus.focus({ preventScroll: true });
 			}
 		} catch (e) {
 			/* 忽略 */
@@ -1251,7 +1341,7 @@ function nrOpenClearDialog(plugin, view, anchorEl) {
 		naturalWidth: false,
 	});
 
-	unbind = nrBindDismiss(doc, el, () => close());
+	unbind = nrBindDismiss(doc, el, (source) => close(source === 'outside'));
 	unbindFocusTrap = nrBindFocusTrap(el);
 	try {
 		if (typeof cancel.focus === 'function') cancel.focus();
@@ -1354,7 +1444,6 @@ function nrSyncExportBtnState(plugin, view) {
 		const icoSlot = mainBtn.querySelector ? mainBtn.querySelector('.nr-btn-ico') : null;
 		if (icoSlot) nrMountIcon(icoSlot, cfg.includeAiPrompt ? 'sparkles' : 'clipboard-copy', '');
 		const tip = nrFormatExportTooltip(plugin);
-		mainBtn.title = tip;
 		if (typeof mainBtn.setAttribute === 'function') mainBtn.setAttribute('aria-label', tip);
 	}
 	const caretBtn = drawer.querySelector('[data-act="export-menu"]');
@@ -1404,7 +1493,7 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 		nrSyncExportBtnState(plugin, view);
 		if (restoreFocus && anchorEl && anchorEl.isConnected && typeof anchorEl.focus === 'function') {
 			try {
-				anchorEl.focus();
+				anchorEl.focus({ preventScroll: true });
 			} catch (e) {
 				/* 忽略 */
 			}
@@ -1414,7 +1503,6 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 	const closeBtn = doc.createElement('button');
 	closeBtn.className = 'nr-popover-x';
 	closeBtn.type = 'button';
-	closeBtn.title = nrT('common.close');
 	closeBtn.setAttribute('aria-label', nrT('common.close'));
 	nrMountIcon(closeBtn, 'x', '×');
 	closeBtn.addEventListener('click', (ev) => {
@@ -1528,7 +1616,6 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 	editPromptBtn.className = 'nr-export-edit-btn';
 	editPromptBtn.type = 'button';
 	const editPromptLabel = nrT('drawer.exportEditPrompt');
-	editPromptBtn.title = editPromptLabel;
 	editPromptBtn.setAttribute('aria-label', editPromptLabel);
 	nrMountIcon(editPromptBtn, 'pencil', '');
 	editPromptBtn.addEventListener('click', (ev) => {

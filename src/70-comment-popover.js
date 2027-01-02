@@ -63,14 +63,33 @@ function nrOpenCommentPopover(opts) {
 		badge.textContent = nrT('inline.resolvedBadge');
 		head.appendChild(badge);
 	}
+	const headActions = doc.createElement('div');
+	headActions.className = 'nr-popover-head-actions';
+
+	let delBtn = null;
+	if (opts.allowDelete) {
+		delBtn = doc.createElement('button');
+		delBtn.className = 'nr-popover-x nr-popover-x--danger';
+		delBtn.type = 'button';
+		const delLabel = nrT('common.delete');
+		delBtn.setAttribute('aria-label', delLabel);
+		nrMountIcon(delBtn, 'trash-2', '');
+		headActions.appendChild(delBtn);
+
+		const headDivider = doc.createElement('span');
+		headDivider.className = 'nr-popover-head-divider';
+		headDivider.setAttribute('aria-hidden', 'true');
+		headActions.appendChild(headDivider);
+	}
+
 	const closeBtn = doc.createElement('button');
 	closeBtn.className = 'nr-popover-x';
 	closeBtn.type = 'button';
 	const closeLabel = nrT('common.close');
-	closeBtn.title = closeLabel;
 	closeBtn.setAttribute('aria-label', closeLabel);
 	nrMountIcon(closeBtn, 'x', '×');
-	head.appendChild(closeBtn);
+	headActions.appendChild(closeBtn);
+	head.appendChild(headActions);
 	el.appendChild(head);
 
 	if (opts.excerpt) {
@@ -83,44 +102,15 @@ function nrOpenCommentPopover(opts) {
 	const area = doc.createElement('textarea');
 	area.className = 'nr-popover-input';
 	area.placeholder = opts.placeholder || nrT('popover.placeholder');
-	area.setAttribute('aria-label', opts.title || nrT('common.note'));
+	area.setAttribute('aria-labelledby', titleId);
 	area.value = opts.initialText || '';
 	area.spellcheck = false;
 	el.appendChild(area);
 
-	const dirtyEl = doc.createElement('div');
-	dirtyEl.className = 'nr-popover-dirty';
-	dirtyEl.setAttribute('role', 'status');
-	dirtyEl.setAttribute('aria-live', 'polite');
-	dirtyEl.style.display = 'none';
-	dirtyEl.textContent = nrT('popover.unsavedHint');
-	el.appendChild(dirtyEl);
-
-	const footer = doc.createElement('div');
-	footer.className = 'nr-popover-footer';
-
-	const hint = doc.createElement('span');
-	hint.className = 'nr-popover-hint';
-	hint.textContent = nrT('popover.saveHint');
-	footer.appendChild(hint);
-
-	const actions = doc.createElement('div');
-	actions.className = 'nr-popover-actions';
-
 	const initialTrimmed = String(opts.initialText || '').trim();
-	let discardArmed = false;
-	const hasUnsavedChanges = () => area.value.trim() !== initialTrimmed;
-	const showDirtyWarning = () => {
-		discardArmed = true;
-		dirtyEl.style.display = '';
-		try {
-			area.focus();
-		} catch (e) {
-			/* 忽略 */
-		}
-	};
 
 	let disposed = false;
+	let unbindDismiss = null;
 	let unbindFocusTrap = null;
 	const dispose = () => {
 		if (disposed) return;
@@ -134,137 +124,111 @@ function nrOpenCommentPopover(opts) {
 	const restoreFocus = () => {
 		try {
 			if (prevFocus && prevFocus.isConnected && typeof prevFocus.focus === 'function') {
-				prevFocus.focus();
+				prevFocus.focus({ preventScroll: true });
 			}
 		} catch (e) {
 			/* 忽略 */
 		}
 	};
 
-	const close = () => {
+	const commitAndClose = (skipRestore) => {
+		if (disposed) return;
+		const trimmed = area.value.trim();
+		const shouldSave = !!trimmed && trimmed !== initialTrimmed;
 		dispose();
-		restoreFocus();
+		if (!skipRestore) restoreFocus();
+		if (shouldSave && opts.onSubmit) opts.onSubmit(trimmed);
 		if (opts.onClose) opts.onClose();
 	};
 
-	if (opts.allowDelete) {
-		const del = doc.createElement('button');
-		del.className = 'nr-btn nr-btn--danger-ghost';
-		del.type = 'button';
-		del.textContent = nrT('common.delete');
-		del.addEventListener('click', (ev) => {
+	if (delBtn) {
+		delBtn.addEventListener('click', (ev) => {
 			ev.preventDefault();
 			ev.stopPropagation();
 			dispose();
 			restoreFocus();
 			if (opts.onDelete) opts.onDelete();
 		});
-		actions.appendChild(del);
 	}
 
 	if (opts.allowResolve) {
+		const footer = doc.createElement('div');
+		footer.className = 'nr-popover-footer';
+
+		const actions = doc.createElement('div');
+		actions.className = 'nr-popover-actions';
+
 		const resolve = nrMakeIconLabelBtn(
 			doc,
 			opts.isResolved ? 'undo-2' : 'check',
 			opts.isResolved ? nrT('inline.markUnresolved') : nrT('inline.markResolved'),
-			`nr-btn nr-btn--ghost${opts.isResolved ? ' is-resolved' : ''}`
+			`nr-btn nr-btn--ghost${opts.isResolved ? ' is-resolved' : ' nr-btn--resolve'}`
 		);
 		resolve.addEventListener('click', (ev) => {
 			ev.preventDefault();
 			ev.stopPropagation();
+			const nextText = area.value.trim();
+			const dirty = !!(nextText && nextText !== initialTrimmed);
 			dispose();
 			restoreFocus();
-			if (opts.onResolve) opts.onResolve();
+			if (dirty && opts.onSubmit) {
+				Promise.resolve(opts.onSubmit(nextText)).then(() => {
+					if (opts.onResolve) opts.onResolve();
+				});
+			} else if (opts.onResolve) {
+				opts.onResolve();
+			}
 		});
 		actions.appendChild(resolve);
+		footer.appendChild(actions);
+		el.appendChild(footer);
 	}
 
-	const cancel = doc.createElement('button');
-	cancel.className = 'nr-btn nr-btn--ghost';
-	cancel.type = 'button';
-	cancel.textContent = nrT('common.cancel');
-	cancel.addEventListener('click', (ev) => {
-		ev.preventDefault();
-		ev.stopPropagation();
-		close();
-	});
-	actions.appendChild(cancel);
-
-	const save = doc.createElement('button');
-	save.className = 'nr-btn nr-btn--primary';
-	save.type = 'button';
-	save.textContent = nrT('common.save');
-	const submit = () => {
-		const text = area.value.trim();
-		dispose();
-		restoreFocus();
-		if (opts.onSubmit) opts.onSubmit(text);
-	};
-	save.addEventListener('click', (ev) => {
-		ev.preventDefault();
-		ev.stopPropagation();
-		submit();
-	});
-	actions.appendChild(save);
-
-	footer.appendChild(actions);
-	el.appendChild(footer);
-
 	doc.body.appendChild(el);
-	const rect = opts.rect || (anchorEl && anchorEl.isConnected ? anchorEl.getBoundingClientRect() : null);
-	if (rect) nrPlaceFloating(el, rect, doc, win, { prefer: 'below', gap: 8, align: 'start', naturalWidth: false });
+	const rawRect = opts.rect || (anchorEl && anchorEl.isConnected ? anchorEl.getBoundingClientRect() : null);
+	const hasValidRect =
+		rawRect &&
+		(rawRect.width > 0 || rawRect.height > 0 || rawRect.left !== 0 || rawRect.top !== 0);
+	const vw = (win && win.innerWidth) || 1024;
+	const vh = (win && win.innerHeight) || 768;
+	const rect = hasValidRect
+		? rawRect
+		: { left: vw / 2 - 170, right: vw / 2 + 170, top: vh / 3, bottom: vh / 3, width: 340, height: 0 };
+	nrPlaceFloating(el, rect, doc, win, { prefer: 'below', gap: 8, align: 'start', naturalWidth: false });
 
-	const requestClose = () => {
-		if (hasUnsavedChanges() && !discardArmed) {
-			showDirtyWarning();
-			return;
-		}
-		close();
-	};
 	const onKeyDown = (ev) => {
 		if (ev.isComposing || ev.keyCode === 229) return;
-		if (ev.key === 'Escape') {
-			ev.preventDefault();
-			ev.stopPropagation();
-			requestClose();
-			return;
-		}
 		if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) {
 			ev.preventDefault();
 			ev.stopPropagation();
-			submit();
+			commitAndClose(false);
 		}
 	};
 	area.addEventListener('keydown', onKeyDown);
 	closeBtn.addEventListener('click', (ev) => {
 		ev.preventDefault();
-		requestClose();
+		commitAndClose(false);
 	});
 
-	let unbindDismiss = nrBindDismiss(doc, el, requestClose);
+	unbindDismiss = nrBindDismiss(doc, el, (source) => commitAndClose(source === 'outside'));
 	unbindFocusTrap = nrBindFocusTrap(el);
 
 	const autoGrow = () => {
 		area.style.height = 'auto';
 		area.style.height = `${Math.min(240, Math.max(72, area.scrollHeight + 2))}px`;
 	};
-	area.addEventListener('input', () => {
-		if (discardArmed) {
-			discardArmed = false;
-			dirtyEl.style.display = 'none';
-		}
-		autoGrow();
-	});
+	area.addEventListener('input', autoGrow);
 	autoGrow();
 
 	const winRef = win;
 	if (winRef.setTimeout) winRef.setTimeout(() => {
 		if (disposed) return;
-		area.focus();
+		area.focus({ preventScroll: true });
 		const len = area.value.length;
 		area.setSelectionRange(len, len);
 	}, 0);
 
+	const close = () => commitAndClose(false);
 	nrActivePopover = { el, close, kind: 'comment', key: null };
 
 	return { el, close, get value() { return area.value; } };
@@ -346,10 +310,9 @@ function nrOpenMemoPopover(opts) {
 
 	const head = doc.createElement('div');
 	head.className = 'nr-popover-head';
-	head.title = nrT('memo.dragHint');
 	const grip = doc.createElement('span');
 	grip.className = 'nr-memo-grip';
-	grip.setAttribute('aria-hidden', 'true');
+	grip.setAttribute('aria-label', nrT('memo.dragHint'));
 	nrMountIcon(grip, 'grip-vertical', '');
 	head.appendChild(grip);
 	const title = doc.createElement('span');
@@ -370,7 +333,6 @@ function nrOpenMemoPopover(opts) {
 	copyBtn.className = 'nr-popover-x';
 	copyBtn.type = 'button';
 	const copyLabel = nrT('memo.copy');
-	copyBtn.title = copyLabel;
 	copyBtn.setAttribute('aria-label', copyLabel);
 	nrMountIcon(copyBtn, 'clipboard-copy', '');
 	headActions.appendChild(copyBtn);
@@ -379,7 +341,6 @@ function nrOpenMemoPopover(opts) {
 	resetPosBtn.className = 'nr-popover-x nr-memo-reset-pos-btn';
 	resetPosBtn.type = 'button';
 	const resetPosLabel = nrT('memo.resetPosition');
-	resetPosBtn.title = resetPosLabel;
 	resetPosBtn.setAttribute('aria-label', resetPosLabel);
 	nrMountIcon(resetPosBtn, 'locate-fixed', '');
 	resetPosBtn.style.display = opts.position === 'custom' ? '' : 'none';
@@ -394,7 +355,6 @@ function nrOpenMemoPopover(opts) {
 	clearBtn.className = 'nr-popover-x nr-popover-x--danger';
 	clearBtn.type = 'button';
 	const clearLabel = nrT('memo.clear');
-	clearBtn.title = clearLabel;
 	clearBtn.setAttribute('aria-label', clearLabel);
 	nrMountIcon(clearBtn, 'trash-2', '');
 	headActions.appendChild(clearBtn);
@@ -403,7 +363,6 @@ function nrOpenMemoPopover(opts) {
 	closeBtn.className = 'nr-popover-x';
 	closeBtn.type = 'button';
 	const closeLabel = nrT('common.close');
-	closeBtn.title = closeLabel;
 	closeBtn.setAttribute('aria-label', closeLabel);
 	nrMountIcon(closeBtn, 'x', '×');
 	headActions.appendChild(closeBtn);
@@ -417,7 +376,7 @@ function nrOpenMemoPopover(opts) {
 	const area = doc.createElement('textarea');
 	area.className = 'nr-popover-input nr-memo-input';
 	area.placeholder = nrT('memo.placeholder');
-	area.setAttribute('aria-label', nrT('memo.title'));
+	area.setAttribute('aria-labelledby', titleId);
 	area.value = typeof opts.initialText === 'string' ? opts.initialText : '';
 	area.spellcheck = false;
 	body.appendChild(area);
@@ -426,7 +385,7 @@ function nrOpenMemoPopover(opts) {
 	previewEl.className = 'nr-memo-preview markdown-rendered';
 	previewEl.setAttribute('tabindex', '0');
 	previewEl.setAttribute('role', 'region');
-	previewEl.setAttribute('aria-label', nrT('memo.previewAria'));
+	previewEl.setAttribute('aria-labelledby', titleId);
 	previewEl.style.display = 'none';
 	body.appendChild(previewEl);
 
@@ -469,12 +428,11 @@ function nrOpenMemoPopover(opts) {
 			previewEl.style.display = '';
 			renderPreview();
 			const label = nrT('memo.edit');
-			modeBtn.title = label;
 			modeBtn.setAttribute('aria-label', label);
 			nrMountIcon(modeBtn, 'pencil', '');
 			if (shouldFocus && typeof modeBtn.focus === 'function') {
 				try {
-					modeBtn.focus();
+					modeBtn.focus({ preventScroll: true });
 				} catch (e) {
 					/* 忽略 */
 				}
@@ -483,12 +441,11 @@ function nrOpenMemoPopover(opts) {
 			previewEl.style.display = 'none';
 			area.style.display = '';
 			const label = nrT('memo.preview');
-			modeBtn.title = label;
 			modeBtn.setAttribute('aria-label', label);
 			nrMountIcon(modeBtn, 'eye', '');
 			if (shouldFocus) {
 				try {
-					area.focus();
+					area.focus({ preventScroll: true });
 					const len = area.value.length;
 					area.setSelectionRange(len, len);
 				} catch (e) {
@@ -543,7 +500,7 @@ function nrOpenMemoPopover(opts) {
 	const restoreFocus = () => {
 		try {
 			if (prevFocus && prevFocus.isConnected && typeof prevFocus.focus === 'function') {
-				prevFocus.focus();
+				prevFocus.focus({ preventScroll: true });
 			}
 		} catch (e) {
 			/* 忽略 */
@@ -925,7 +882,7 @@ function nrOpenMemoPopover(opts) {
 			if (disposed) return;
 			if (initialMode === 'edit' && mode === 'edit') {
 				try {
-					area.focus();
+					area.focus({ preventScroll: true });
 					const len = area.value.length;
 					area.setSelectionRange(len, len);
 				} catch (e) {
@@ -933,7 +890,7 @@ function nrOpenMemoPopover(opts) {
 				}
 			} else if (initialMode === 'preview' && mode === 'preview' && typeof modeBtn.focus === 'function') {
 				try {
-					modeBtn.focus();
+					modeBtn.focus({ preventScroll: true });
 				} catch (e) {
 					/* 忽略 */
 				}

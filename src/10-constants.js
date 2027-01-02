@@ -65,6 +65,7 @@ const NR_DEFAULT_SETTINGS = {
 	language: 'auto',
 	statuses: NR_DEFAULT_STATUSES.map((s) => Object.assign({}, s)),
 	autoNoteStatusId: 'issue',
+	autoInlineCommentStatusId: '',
 	/** 「弱化已读」的**不透明度**（CSS opacity）：1 = 与正文一致，0 = 完全淡出 */
 	dimOpacity: 0.6,
 	hoverDelay: 120,
@@ -98,6 +99,7 @@ const NR_DEFAULT_SETTINGS = {
 		includeAiPrompt: true,
 	},
 	aiPromptTemplate: '',
+	topbarChips: {},
 	topbarTools: {
 		furthest: true,
 		dim: true,

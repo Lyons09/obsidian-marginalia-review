@@ -65,6 +65,7 @@ const NR_DEFAULT_SETTINGS = {
 	language: 'auto',
 	statuses: NR_DEFAULT_STATUSES.map((s) => Object.assign({}, s)),
 	autoNoteStatusId: 'issue',
+	autoInlineCommentStatusId: '',
 	/** 「弱化已读」的**不透明度**（CSS opacity）：1 = 与正文一致，0 = 完全淡出 */
 	dimOpacity: 0.6,
 	hoverDelay: 120,
@@ -98,6 +99,7 @@ const NR_DEFAULT_SETTINGS = {
 		includeAiPrompt: true,
 	},
 	aiPromptTemplate: '',
+	topbarChips: {},
 	topbarTools: {
 		furthest: true,
 		dim: true,
@@ -391,7 +393,6 @@ const NR_I18N = {
 		// Common
 		'common.close': 'Close',
 		'common.cancel': 'Cancel',
-		'common.save': 'Save',
 		'common.delete': 'Delete',
 		'common.edit': 'Edit',
 		'common.note': 'Note',
@@ -450,19 +451,17 @@ const NR_I18N = {
 		'toolbar.styleTip': '{label} (click again to toggle off)',
 		'toolbar.comment': 'Add comment',
 		'toolbar.eraser': 'Clear inline marks in selection',
-		'toolbar.ariaLabel': 'Inline review formatting toolbar',
 
 		// Popover
 		'popover.blockNoteTitle': 'Block note',
 		'popover.inlineCommentTitle': 'Inline comment',
 		'popover.placeholder': 'Write a question, check item, or revision note (Markdown supported)',
-		'popover.saveHint': 'Cmd/Ctrl+Enter to save',
-		'popover.unsavedHint': 'Unsaved changes — press Escape again to discard, or click Cancel.',
 
 		// Topbar
 		'topbar.unmarked': 'Unmarked',
 		'topbar.comments': 'Comments',
 		'topbar.chipAria': '{label}: {count}. Click to jump to next.',
+		'topbar.commentsChipAria': 'Unresolved comments: {count} (block notes & inline comments). Click to jump to next.',
 		'topbar.furthest': 'Jump to furthest marked position (resume reading)',
 		'topbar.furthestEmpty': 'No marked blocks yet',
 		'topbar.dimOff': 'Stop dimming completed blocks',
@@ -486,7 +485,6 @@ const NR_I18N = {
 		'memo.preview': 'Preview Markdown',
 		'memo.edit': 'Edit Markdown',
 		'memo.resizeAria': 'Drag to resize note memo',
-		'memo.previewAria': 'Rendered note memo preview. Press Enter or click to edit.',
 		'memo.dragHint': 'Drag to move · Double-click to reset position',
 		'memo.resetPosition': 'Reset position',
 		'memo.positionReset': 'Note memo position reset',
@@ -502,6 +500,11 @@ const NR_I18N = {
 		'drawer.tabAll': 'All',
 		'drawer.emptyAll': 'No review records yet',
 		'drawer.emptyComments': 'No written comments or notes yet',
+		'drawer.emptyCommentsOpen': 'No unresolved comments',
+		'drawer.emptyCommentsResolved': 'No resolved comments',
+		'drawer.filterAll': 'All {count}',
+		'drawer.filterOpen': 'Open {count}',
+		'drawer.filterResolved': 'Resolved {count}',
 		'drawer.emptyTodo': 'No pending blocks or comments',
 		'drawer.inherited': 'Inherited',
 		'drawer.commentOnly': 'Comment only',
@@ -579,9 +582,12 @@ const NR_I18N = {
 		'notice.minOneStatus': 'Keep at least one status',
 		'notice.minOneDoneStatus': 'Keep at least one "Counts as done" status to track progress',
 		'notice.noMarkedYet': 'No marked blocks or passages in this note yet',
+		'notice.noteDeleted': 'Block note deleted',
+		'notice.noteRestored': 'Block note restored',
+		'notice.inlineDeleted': 'Inline mark removed',
+		'notice.inlineRestored': 'Inline mark restored',
 
 		// Settings
-		'settings.intro': 'All marks and comments are stored separately without modifying your notes.',
 		'settings.headingGeneral': 'General & statuses',
 		'settings.languageName': 'Language',
 		'settings.languageDesc': 'Choose the display language for Marginalia Review. Reload the plugin to update command palette names.',
@@ -612,6 +618,9 @@ const NR_I18N = {
 		'settings.colDone': 'Progress',
 		'settings.invalidIconHint': 'Unknown Lucide icon — using fallback dot',
 		'settings.headingToolbar': 'Toolbar & panels',
+		'settings.topbarChipsName': 'Topbar progress & counter chips',
+		'settings.topbarChipsDesc': 'Choose which progress bar and counter chips appear in the top review bar. Hidden items remain available in the summary drawer and hotkeys.',
+		'settings.chipProgress': 'Progress bar',
 		'settings.topbarToolsName': 'Topbar action buttons',
 		'settings.topbarToolsDesc': 'Choose which action icons appear on the right side of the review bar. Hidden actions remain available in the command palette and hotkeys.',
 		'settings.toolFurthest': 'Jump to furthest',
@@ -640,6 +649,8 @@ const NR_I18N = {
 		'settings.autoNoteStatusName': 'Auto-mark status when adding a note',
 		'settings.autoNoteStatusDesc': 'Assigned automatically when writing a note on an unmarked or completed block. Existing pending statuses are kept.',
 		'settings.autoNoteStatusNone': 'Do not auto-mark',
+		'settings.autoInlineStatusName': 'Auto-mark block when adding an inline comment',
+		'settings.autoInlineStatusDesc': 'Assigned automatically to the block when writing a non-empty inline comment on an unmarked or completed block. Pure highlights do not trigger this.',
 		'settings.dimOpacityName': 'Completed block opacity',
 		'settings.dimOpacityDesc': 'Opacity (%) when dimming completed blocks. Hovering or editing restores full contrast. Default: 60%.',
 		'settings.gutterAlignName': 'Gutter dot alignment',
@@ -715,7 +726,6 @@ const NR_I18N = {
 		// 通用
 		'common.close': '关闭',
 		'common.cancel': '取消',
-		'common.save': '保存',
 		'common.delete': '删除',
 		'common.edit': '编辑',
 		'common.note': '备注',
@@ -774,19 +784,17 @@ const NR_I18N = {
 		'toolbar.styleTip': '{label}（再点一次取消）',
 		'toolbar.comment': '写批注',
 		'toolbar.eraser': '清除选区内的划词标记',
-		'toolbar.ariaLabel': '划词批注工具条',
 
 		// 弹窗输入框
 		'popover.blockNoteTitle': '段落备注',
 		'popover.inlineCommentTitle': '划词批注',
 		'popover.placeholder': '写下问题、待核对点或修改思路（支持 Markdown）',
-		'popover.saveHint': '⌘/Ctrl + Enter 保存',
-		'popover.unsavedHint': '有未保存的修改：再按一次 Esc 放弃，或点「取消」关闭。',
 
 		// 顶栏
 		'topbar.unmarked': '未标记',
 		'topbar.comments': '批注',
 		'topbar.chipAria': '{label} {count}，点击跳转到下一处',
+		'topbar.commentsChipAria': '未解决批注 {count}（含段落备注与划词批注），点击跳转到下一处',
 		'topbar.furthest': '跳到最远已标记位置（继续阅读）',
 		'topbar.furthestEmpty': '暂无已标记段落',
 		'topbar.dimOff': '关闭「弱化已读」',
@@ -810,7 +818,6 @@ const NR_I18N = {
 		'memo.preview': '预览 Markdown',
 		'memo.edit': '编辑 Markdown',
 		'memo.resizeAria': '拖动调整备忘窗口大小',
-		'memo.previewAria': '整篇备忘预览，按回车或点击编辑',
 		'memo.dragHint': '按住拖动位置 · 双击复位',
 		'memo.resetPosition': '复位位置',
 		'memo.positionReset': '已重置整篇备忘位置',
@@ -826,6 +833,11 @@ const NR_I18N = {
 		'drawer.tabAll': '全部',
 		'drawer.emptyAll': '还没有任何审阅记录',
 		'drawer.emptyComments': '还没有任何文字批注或备注',
+		'drawer.emptyCommentsOpen': '没有未解决的批注',
+		'drawer.emptyCommentsResolved': '没有已解决的批注',
+		'drawer.filterAll': '全部 {count}',
+		'drawer.filterOpen': '未解决 {count}',
+		'drawer.filterResolved': '已解决 {count}',
 		'drawer.emptyTodo': '没有待处理的段落或批注',
 		'drawer.inherited': '继承',
 		'drawer.commentOnly': '纯批注',
@@ -903,9 +915,12 @@ const NR_I18N = {
 		'notice.minOneStatus': '至少保留一个状态类别',
 		'notice.minOneDoneStatus': '至少保留一个「计入进度」状态以统计完成度',
 		'notice.noMarkedYet': '当前笔记还没有已标记的内容',
+		'notice.noteDeleted': '已删除段落备注',
+		'notice.noteRestored': '已恢复段落备注',
+		'notice.inlineDeleted': '已移除划词标记',
+		'notice.inlineRestored': '已恢复划词标记',
 
 		// 设置页
-		'settings.intro': '所有标记与批注均独立保存，不修改笔记正文。',
 		'settings.headingGeneral': '常规与状态类别',
 		'settings.languageName': '界面语言',
 		'settings.languageDesc': '选择 Marginalia Review 的界面语言。切换后重载插件可更新命令面板中的命令名称。',
@@ -936,6 +951,9 @@ const NR_I18N = {
 		'settings.colDone': '计入进度',
 		'settings.invalidIconHint': '未找到该 Lucide 图标，已回退为默认圆点',
 		'settings.headingToolbar': '顶栏与面板',
+		'settings.topbarChipsName': '顶栏进度与计数项',
+		'settings.topbarChipsDesc': '选择在顶部审阅条中显示进度条和哪些分类计数；隐藏后仍可在右侧汇总面板与快捷键中使用。',
+		'settings.chipProgress': '确认进度条',
 		'settings.topbarToolsName': '顶栏功能按钮',
 		'settings.topbarToolsDesc': '勾选要在审阅条右侧显示的功能按钮。隐藏后仍可通过命令面板或快捷键调用。',
 		'settings.toolFurthest': '继续上次进度',
@@ -964,6 +982,8 @@ const NR_I18N = {
 		'settings.autoNoteStatusName': '写段落备注时自动标记为',
 		'settings.autoNoteStatusDesc': '给未标记或已完成段落写备注时自动设为该状态；已是其他未完成状态时保持不变。',
 		'settings.autoNoteStatusNone': '不自动标记',
+		'settings.autoInlineStatusName': '写行内批注时自动标记所属段落为',
+		'settings.autoInlineStatusDesc': '给未标记或已完成段落内的文字写入非空批注时，自动将该段落设为所选状态（纯高亮/下划线不触发，已是其他未完成状态时保持不变）。',
 		'settings.dimOpacityName': '已完成段落不透明度',
 		'settings.dimOpacityDesc': '开启「弱化已完成」时的不透明度（%），鼠标移入或编辑该段自动恢复清晰。默认 60%。',
 		'settings.gutterAlignName': '左侧圆点对齐方式',
@@ -1212,7 +1232,7 @@ function nrBindDismiss(doc, el, onDismiss) {
 	const onPointerDown = (ev) => {
 		if (disposed) return;
 		if (el.contains(ev.target)) return;
-		onDismiss();
+		onDismiss('outside');
 	};
 	const onKeyDown = (ev) => {
 		if (disposed) return;
@@ -1220,7 +1240,7 @@ function nrBindDismiss(doc, el, onDismiss) {
 		if (ev.key === 'Escape') {
 			ev.preventDefault();
 			ev.stopPropagation();
-			onDismiss();
+			onDismiss('escape');
 		}
 	};
 	doc.addEventListener('pointerdown', onPointerDown, true);
@@ -1782,6 +1802,15 @@ function nrIsSubstantiveBlock(node) {
 	return !node.childIndices || node.childIndices.length === 0;
 }
 
+/** 段落级「是否已处理完成」（用于待处理/全部抽屉卡片与 toggleBlockActionResolved） */
+function nrIsBlockActionResolved(value, nodeIndex, mark) {
+	const eff = value && value.effective ? value.effective[nodeIndex] : null;
+	const hasOpenNote = !!(mark && String(mark.note || '').trim() && !mark.resolved);
+	if (hasOpenNote) return false;
+	if (eff && eff.statusId) return nrIsDoneStatus(value.statuses, eff.statusId);
+	return !!(mark && mark.resolved);
+}
+
 /**
  * 由「节点下标 -> 显式标记」构造显式状态表。
  * 只有 statusId 非空（含 __unmarked__）才参与覆盖；仅写 note 不改变继承链。
@@ -1906,6 +1935,8 @@ function nrComputeProgress(nodes, explicitMap, effective, statuses) {
 
 	for (let i = 0; i < nodes.length; i++) {
 		const node = nodes[i];
+		const mark = explicitMap.get(i);
+		if (mark && String(mark.note || '').trim() && !mark.resolved) unresolvedNotes += 1;
 		if (!nrIsSubstantiveBlock(node)) continue;
 		total += 1;
 		const eff = effective[i];
@@ -1916,8 +1947,6 @@ function nrComputeProgress(nodes, explicitMap, effective, statuses) {
 		} else {
 			unmarked += 1;
 		}
-		const mark = explicitMap.get(i);
-		if (mark && mark.note && !mark.resolved) unresolvedNotes += 1;
 	}
 
 	const percent = total > 0 ? Math.round((done / total) * 100) : 0;
@@ -3243,9 +3272,10 @@ function nrApplyPatch(value, patch, state) {
 		(patch.singleLineParagraphs === true) !== !!value.singleLineParagraphs;
 	if (splitChanged) next.singleLineParagraphs = patch.singleLineParagraphs === true;
 
-	// 关闭期间跳过了全量解析：一旦要显示、落标或切换段落切分方式，先用最新文档重建段落树
+	// 关闭期间跳过了全量解析：一旦要显示、落标、强制刷新或切换段落切分方式，先用最新文档重建段落树
 	const wantsData =
 		patch.enabled === true ||
+		patch.refreshNodes === true ||
 		(patch.marks && patch.marks.length > 0) ||
 		(patch.inlineMarks && patch.inlineMarks.length > 0);
 	let reparsedText = null;
@@ -3652,7 +3682,7 @@ class NrNoteChipWidget extends nrCMView.WidgetType {
 		el.setAttribute('data-mark-id', this.markId);
 		el.setAttribute('role', 'button');
 		el.setAttribute('tabindex', '0');
-		el.setAttribute('aria-label', nrT('block.noteChipAria', { text: nrTruncate(this.text, 60) }));
+		el.setAttribute('aria-label', nrT('block.noteChipAria', { text: nrTruncate(this.text, 240) }));
 		el.addEventListener('keydown', (ev) => {
 			if (ev.key !== 'Enter' && ev.key !== ' ') return;
 			ev.preventDefault();
@@ -3667,7 +3697,6 @@ class NrNoteChipWidget extends nrCMView.WidgetType {
 		label.className = 'nr-note-chip-text';
 		label.textContent = nrTruncate(this.text, 24);
 		el.appendChild(label);
-		el.title = this.text;
 		return el;
 	}
 
@@ -3889,7 +3918,6 @@ class NrGutterMarker extends nrCMView.GutterMarker {
 		const tip = this.label
 			? nrT('gutter.tipLabeled', { label: this.label, done: doneLabel })
 			: nrT('gutter.tipEmpty', { done: doneLabel });
-		wrap.title = tip;
 		wrap.setAttribute('role', 'button');
 		wrap.setAttribute('aria-label', tip);
 
@@ -4176,15 +4204,23 @@ function nrShowBlockCapsule(viewOrCm, nodeIndex, anchorEl, opts) {
 	noteBtn.className = 'nr-cap-btn nr-cap-btn--note';
 	noteBtn.type = 'button';
 	const noteTip = nrT('capsule.note');
-	noteBtn.title = noteTip;
 	noteBtn.setAttribute('aria-label', noteTip);
 	nrMountIcon(noteBtn, 'message-square', '');
 	if (mark && mark.note) noteBtn.classList.add('has-note');
+	noteBtn.addEventListener('mousedown', (ev) => {
+		ev.preventDefault();
+		ev.stopPropagation();
+	});
 	noteBtn.addEventListener('click', (ev) => {
 		ev.preventDefault();
 		ev.stopPropagation();
+		const liveAnchor = (anchor && anchor.isConnected ? anchor : nrFindDotEl(view, nodeIndex)) || noteBtn;
+		const rect =
+			liveAnchor && typeof liveAnchor.getBoundingClientRect === 'function'
+				? liveAnchor.getBoundingClientRect()
+				: null;
 		nrHideBlockCapsule();
-		plugin.openBlockNote(view, nodeIndex, anchor);
+		plugin.openBlockNote(view, nodeIndex, liveAnchor === noteBtn ? null : liveAnchor, null, rect);
 	});
 	el.appendChild(noteBtn);
 
@@ -4194,7 +4230,6 @@ function nrShowBlockCapsule(viewOrCm, nodeIndex, anchorEl, opts) {
 		unmarkBtn.type = 'button';
 		const unmarkTip =
 			eff.source === 'inherited' ? nrT('capsule.unmarkInherited') : nrT('capsule.unmarkExplicit');
-		unmarkBtn.title = unmarkTip;
 		unmarkBtn.setAttribute('aria-label', unmarkTip);
 		nrMountIcon(unmarkBtn, 'circle-off', '');
 		unmarkBtn.addEventListener('mousedown', (ev) => {
@@ -4243,7 +4278,14 @@ function nrShowBlockCapsule(viewOrCm, nodeIndex, anchorEl, opts) {
 		nrCapsuleMoveHandler = () => doc.removeEventListener('pointermove', onDocMove);
 	}
 
-	const onScroll = () => nrHideBlockCapsule();
+	const startScrollTop = view.scrollDOM ? view.scrollDOM.scrollTop || 0 : 0;
+	const onScroll = () => {
+		if (!view.scrollDOM) {
+			nrHideBlockCapsule();
+			return;
+		}
+		if (Math.abs((view.scrollDOM.scrollTop || 0) - startScrollTop) > 8) nrHideBlockCapsule();
+	};
 	view.scrollDOM.addEventListener('scroll', onScroll, { passive: true });
 	nrCapsuleScrollHandler = () => view.scrollDOM.removeEventListener('scroll', onScroll);
 }
@@ -4355,7 +4397,6 @@ class NrInlineCommentBadgeWidget extends nrCMView.WidgetType {
 		el.style.setProperty('--nr-inline-color', this.color);
 		nrMountIcon(el, this.resolved ? 'check' : 'message-square', this.resolved ? '✓' : '');
 		const tip = this.resolved ? nrT('inline.badgeResolved') : nrT('inline.badgeOpen');
-		el.title = tip;
 		el.setAttribute('aria-label', tip);
 		const open = (ev) => {
 			ev.preventDefault();
@@ -4703,7 +4744,6 @@ function nrShowInlineBar(view, markId, coords) {
 		const btn = nrMakeIconLabelBtn(doc, iconName, text, `nr-tip-btn${cls ? ` ${cls}` : ''}`);
 		if (ariaLabel) {
 			btn.setAttribute('aria-label', ariaLabel);
-			btn.title = ariaLabel;
 		}
 		btn.addEventListener('click', (ev) => {
 			ev.preventDefault();
@@ -4909,7 +4949,6 @@ function nrShowSelectionToolbar(view) {
 	const el = doc.createElement('div');
 	el.className = 'nr-sel-toolbar';
 	el.setAttribute('role', 'toolbar');
-	el.setAttribute('aria-label', nrT('toolbar.ariaLabel'));
 
 	const group = doc.createElement('div');
 	group.className = 'nr-sel-group';
@@ -4919,7 +4958,6 @@ function nrShowSelectionToolbar(view) {
 		btn.className = 'nr-sel-btn';
 		btn.type = 'button';
 		const tip = nrT('toolbar.styleTip', { label });
-		btn.title = tip;
 		btn.setAttribute('aria-label', tip);
 		btn.setAttribute('data-style', style.id);
 		const isActive = activeStyles.indexOf(style.id) >= 0;
@@ -4947,7 +4985,6 @@ function nrShowSelectionToolbar(view) {
 		dot.className = 'nr-sel-color';
 		dot.type = 'button';
 		const cName = nrColorName(color);
-		dot.title = cName;
 		dot.setAttribute('aria-label', cName);
 		dot.setAttribute('data-color', color);
 		dot.style.setProperty('--nr-swatch', color);
@@ -4980,7 +5017,6 @@ function nrShowSelectionToolbar(view) {
 	commentBtn.className = 'nr-sel-btn nr-sel-btn--comment';
 	commentBtn.type = 'button';
 	const commentTip = nrT('toolbar.comment');
-	commentBtn.title = commentTip;
 	commentBtn.setAttribute('aria-label', commentTip);
 	nrMountIcon(commentBtn, 'message-square', '');
 	nrBindPress(commentBtn, (ev) => {
@@ -4996,7 +5032,6 @@ function nrShowSelectionToolbar(view) {
 	eraserBtn.className = 'nr-sel-btn nr-sel-btn--eraser';
 	eraserBtn.type = 'button';
 	const eraserTip = nrT('toolbar.eraser');
-	eraserBtn.title = eraserTip;
 	eraserBtn.setAttribute('aria-label', eraserTip);
 	nrMountIcon(eraserBtn, 'eraser', '⌫');
 	const eraseNow = (ev) => {
@@ -5129,14 +5164,33 @@ function nrOpenCommentPopover(opts) {
 		badge.textContent = nrT('inline.resolvedBadge');
 		head.appendChild(badge);
 	}
+	const headActions = doc.createElement('div');
+	headActions.className = 'nr-popover-head-actions';
+
+	let delBtn = null;
+	if (opts.allowDelete) {
+		delBtn = doc.createElement('button');
+		delBtn.className = 'nr-popover-x nr-popover-x--danger';
+		delBtn.type = 'button';
+		const delLabel = nrT('common.delete');
+		delBtn.setAttribute('aria-label', delLabel);
+		nrMountIcon(delBtn, 'trash-2', '');
+		headActions.appendChild(delBtn);
+
+		const headDivider = doc.createElement('span');
+		headDivider.className = 'nr-popover-head-divider';
+		headDivider.setAttribute('aria-hidden', 'true');
+		headActions.appendChild(headDivider);
+	}
+
 	const closeBtn = doc.createElement('button');
 	closeBtn.className = 'nr-popover-x';
 	closeBtn.type = 'button';
 	const closeLabel = nrT('common.close');
-	closeBtn.title = closeLabel;
 	closeBtn.setAttribute('aria-label', closeLabel);
 	nrMountIcon(closeBtn, 'x', '×');
-	head.appendChild(closeBtn);
+	headActions.appendChild(closeBtn);
+	head.appendChild(headActions);
 	el.appendChild(head);
 
 	if (opts.excerpt) {
@@ -5149,44 +5203,15 @@ function nrOpenCommentPopover(opts) {
 	const area = doc.createElement('textarea');
 	area.className = 'nr-popover-input';
 	area.placeholder = opts.placeholder || nrT('popover.placeholder');
-	area.setAttribute('aria-label', opts.title || nrT('common.note'));
+	area.setAttribute('aria-labelledby', titleId);
 	area.value = opts.initialText || '';
 	area.spellcheck = false;
 	el.appendChild(area);
 
-	const dirtyEl = doc.createElement('div');
-	dirtyEl.className = 'nr-popover-dirty';
-	dirtyEl.setAttribute('role', 'status');
-	dirtyEl.setAttribute('aria-live', 'polite');
-	dirtyEl.style.display = 'none';
-	dirtyEl.textContent = nrT('popover.unsavedHint');
-	el.appendChild(dirtyEl);
-
-	const footer = doc.createElement('div');
-	footer.className = 'nr-popover-footer';
-
-	const hint = doc.createElement('span');
-	hint.className = 'nr-popover-hint';
-	hint.textContent = nrT('popover.saveHint');
-	footer.appendChild(hint);
-
-	const actions = doc.createElement('div');
-	actions.className = 'nr-popover-actions';
-
 	const initialTrimmed = String(opts.initialText || '').trim();
-	let discardArmed = false;
-	const hasUnsavedChanges = () => area.value.trim() !== initialTrimmed;
-	const showDirtyWarning = () => {
-		discardArmed = true;
-		dirtyEl.style.display = '';
-		try {
-			area.focus();
-		} catch (e) {
-			/* 忽略 */
-		}
-	};
 
 	let disposed = false;
+	let unbindDismiss = null;
 	let unbindFocusTrap = null;
 	const dispose = () => {
 		if (disposed) return;
@@ -5200,137 +5225,111 @@ function nrOpenCommentPopover(opts) {
 	const restoreFocus = () => {
 		try {
 			if (prevFocus && prevFocus.isConnected && typeof prevFocus.focus === 'function') {
-				prevFocus.focus();
+				prevFocus.focus({ preventScroll: true });
 			}
 		} catch (e) {
 			/* 忽略 */
 		}
 	};
 
-	const close = () => {
+	const commitAndClose = (skipRestore) => {
+		if (disposed) return;
+		const trimmed = area.value.trim();
+		const shouldSave = !!trimmed && trimmed !== initialTrimmed;
 		dispose();
-		restoreFocus();
+		if (!skipRestore) restoreFocus();
+		if (shouldSave && opts.onSubmit) opts.onSubmit(trimmed);
 		if (opts.onClose) opts.onClose();
 	};
 
-	if (opts.allowDelete) {
-		const del = doc.createElement('button');
-		del.className = 'nr-btn nr-btn--danger-ghost';
-		del.type = 'button';
-		del.textContent = nrT('common.delete');
-		del.addEventListener('click', (ev) => {
+	if (delBtn) {
+		delBtn.addEventListener('click', (ev) => {
 			ev.preventDefault();
 			ev.stopPropagation();
 			dispose();
 			restoreFocus();
 			if (opts.onDelete) opts.onDelete();
 		});
-		actions.appendChild(del);
 	}
 
 	if (opts.allowResolve) {
+		const footer = doc.createElement('div');
+		footer.className = 'nr-popover-footer';
+
+		const actions = doc.createElement('div');
+		actions.className = 'nr-popover-actions';
+
 		const resolve = nrMakeIconLabelBtn(
 			doc,
 			opts.isResolved ? 'undo-2' : 'check',
 			opts.isResolved ? nrT('inline.markUnresolved') : nrT('inline.markResolved'),
-			`nr-btn nr-btn--ghost${opts.isResolved ? ' is-resolved' : ''}`
+			`nr-btn nr-btn--ghost${opts.isResolved ? ' is-resolved' : ' nr-btn--resolve'}`
 		);
 		resolve.addEventListener('click', (ev) => {
 			ev.preventDefault();
 			ev.stopPropagation();
+			const nextText = area.value.trim();
+			const dirty = !!(nextText && nextText !== initialTrimmed);
 			dispose();
 			restoreFocus();
-			if (opts.onResolve) opts.onResolve();
+			if (dirty && opts.onSubmit) {
+				Promise.resolve(opts.onSubmit(nextText)).then(() => {
+					if (opts.onResolve) opts.onResolve();
+				});
+			} else if (opts.onResolve) {
+				opts.onResolve();
+			}
 		});
 		actions.appendChild(resolve);
+		footer.appendChild(actions);
+		el.appendChild(footer);
 	}
 
-	const cancel = doc.createElement('button');
-	cancel.className = 'nr-btn nr-btn--ghost';
-	cancel.type = 'button';
-	cancel.textContent = nrT('common.cancel');
-	cancel.addEventListener('click', (ev) => {
-		ev.preventDefault();
-		ev.stopPropagation();
-		close();
-	});
-	actions.appendChild(cancel);
-
-	const save = doc.createElement('button');
-	save.className = 'nr-btn nr-btn--primary';
-	save.type = 'button';
-	save.textContent = nrT('common.save');
-	const submit = () => {
-		const text = area.value.trim();
-		dispose();
-		restoreFocus();
-		if (opts.onSubmit) opts.onSubmit(text);
-	};
-	save.addEventListener('click', (ev) => {
-		ev.preventDefault();
-		ev.stopPropagation();
-		submit();
-	});
-	actions.appendChild(save);
-
-	footer.appendChild(actions);
-	el.appendChild(footer);
-
 	doc.body.appendChild(el);
-	const rect = opts.rect || (anchorEl && anchorEl.isConnected ? anchorEl.getBoundingClientRect() : null);
-	if (rect) nrPlaceFloating(el, rect, doc, win, { prefer: 'below', gap: 8, align: 'start', naturalWidth: false });
+	const rawRect = opts.rect || (anchorEl && anchorEl.isConnected ? anchorEl.getBoundingClientRect() : null);
+	const hasValidRect =
+		rawRect &&
+		(rawRect.width > 0 || rawRect.height > 0 || rawRect.left !== 0 || rawRect.top !== 0);
+	const vw = (win && win.innerWidth) || 1024;
+	const vh = (win && win.innerHeight) || 768;
+	const rect = hasValidRect
+		? rawRect
+		: { left: vw / 2 - 170, right: vw / 2 + 170, top: vh / 3, bottom: vh / 3, width: 340, height: 0 };
+	nrPlaceFloating(el, rect, doc, win, { prefer: 'below', gap: 8, align: 'start', naturalWidth: false });
 
-	const requestClose = () => {
-		if (hasUnsavedChanges() && !discardArmed) {
-			showDirtyWarning();
-			return;
-		}
-		close();
-	};
 	const onKeyDown = (ev) => {
 		if (ev.isComposing || ev.keyCode === 229) return;
-		if (ev.key === 'Escape') {
-			ev.preventDefault();
-			ev.stopPropagation();
-			requestClose();
-			return;
-		}
 		if (ev.key === 'Enter' && (ev.metaKey || ev.ctrlKey)) {
 			ev.preventDefault();
 			ev.stopPropagation();
-			submit();
+			commitAndClose(false);
 		}
 	};
 	area.addEventListener('keydown', onKeyDown);
 	closeBtn.addEventListener('click', (ev) => {
 		ev.preventDefault();
-		requestClose();
+		commitAndClose(false);
 	});
 
-	let unbindDismiss = nrBindDismiss(doc, el, requestClose);
+	unbindDismiss = nrBindDismiss(doc, el, (source) => commitAndClose(source === 'outside'));
 	unbindFocusTrap = nrBindFocusTrap(el);
 
 	const autoGrow = () => {
 		area.style.height = 'auto';
 		area.style.height = `${Math.min(240, Math.max(72, area.scrollHeight + 2))}px`;
 	};
-	area.addEventListener('input', () => {
-		if (discardArmed) {
-			discardArmed = false;
-			dirtyEl.style.display = 'none';
-		}
-		autoGrow();
-	});
+	area.addEventListener('input', autoGrow);
 	autoGrow();
 
 	const winRef = win;
 	if (winRef.setTimeout) winRef.setTimeout(() => {
 		if (disposed) return;
-		area.focus();
+		area.focus({ preventScroll: true });
 		const len = area.value.length;
 		area.setSelectionRange(len, len);
 	}, 0);
 
+	const close = () => commitAndClose(false);
 	nrActivePopover = { el, close, kind: 'comment', key: null };
 
 	return { el, close, get value() { return area.value; } };
@@ -5412,10 +5411,9 @@ function nrOpenMemoPopover(opts) {
 
 	const head = doc.createElement('div');
 	head.className = 'nr-popover-head';
-	head.title = nrT('memo.dragHint');
 	const grip = doc.createElement('span');
 	grip.className = 'nr-memo-grip';
-	grip.setAttribute('aria-hidden', 'true');
+	grip.setAttribute('aria-label', nrT('memo.dragHint'));
 	nrMountIcon(grip, 'grip-vertical', '');
 	head.appendChild(grip);
 	const title = doc.createElement('span');
@@ -5436,7 +5434,6 @@ function nrOpenMemoPopover(opts) {
 	copyBtn.className = 'nr-popover-x';
 	copyBtn.type = 'button';
 	const copyLabel = nrT('memo.copy');
-	copyBtn.title = copyLabel;
 	copyBtn.setAttribute('aria-label', copyLabel);
 	nrMountIcon(copyBtn, 'clipboard-copy', '');
 	headActions.appendChild(copyBtn);
@@ -5445,7 +5442,6 @@ function nrOpenMemoPopover(opts) {
 	resetPosBtn.className = 'nr-popover-x nr-memo-reset-pos-btn';
 	resetPosBtn.type = 'button';
 	const resetPosLabel = nrT('memo.resetPosition');
-	resetPosBtn.title = resetPosLabel;
 	resetPosBtn.setAttribute('aria-label', resetPosLabel);
 	nrMountIcon(resetPosBtn, 'locate-fixed', '');
 	resetPosBtn.style.display = opts.position === 'custom' ? '' : 'none';
@@ -5460,7 +5456,6 @@ function nrOpenMemoPopover(opts) {
 	clearBtn.className = 'nr-popover-x nr-popover-x--danger';
 	clearBtn.type = 'button';
 	const clearLabel = nrT('memo.clear');
-	clearBtn.title = clearLabel;
 	clearBtn.setAttribute('aria-label', clearLabel);
 	nrMountIcon(clearBtn, 'trash-2', '');
 	headActions.appendChild(clearBtn);
@@ -5469,7 +5464,6 @@ function nrOpenMemoPopover(opts) {
 	closeBtn.className = 'nr-popover-x';
 	closeBtn.type = 'button';
 	const closeLabel = nrT('common.close');
-	closeBtn.title = closeLabel;
 	closeBtn.setAttribute('aria-label', closeLabel);
 	nrMountIcon(closeBtn, 'x', '×');
 	headActions.appendChild(closeBtn);
@@ -5483,7 +5477,7 @@ function nrOpenMemoPopover(opts) {
 	const area = doc.createElement('textarea');
 	area.className = 'nr-popover-input nr-memo-input';
 	area.placeholder = nrT('memo.placeholder');
-	area.setAttribute('aria-label', nrT('memo.title'));
+	area.setAttribute('aria-labelledby', titleId);
 	area.value = typeof opts.initialText === 'string' ? opts.initialText : '';
 	area.spellcheck = false;
 	body.appendChild(area);
@@ -5492,7 +5486,7 @@ function nrOpenMemoPopover(opts) {
 	previewEl.className = 'nr-memo-preview markdown-rendered';
 	previewEl.setAttribute('tabindex', '0');
 	previewEl.setAttribute('role', 'region');
-	previewEl.setAttribute('aria-label', nrT('memo.previewAria'));
+	previewEl.setAttribute('aria-labelledby', titleId);
 	previewEl.style.display = 'none';
 	body.appendChild(previewEl);
 
@@ -5535,12 +5529,11 @@ function nrOpenMemoPopover(opts) {
 			previewEl.style.display = '';
 			renderPreview();
 			const label = nrT('memo.edit');
-			modeBtn.title = label;
 			modeBtn.setAttribute('aria-label', label);
 			nrMountIcon(modeBtn, 'pencil', '');
 			if (shouldFocus && typeof modeBtn.focus === 'function') {
 				try {
-					modeBtn.focus();
+					modeBtn.focus({ preventScroll: true });
 				} catch (e) {
 					/* 忽略 */
 				}
@@ -5549,12 +5542,11 @@ function nrOpenMemoPopover(opts) {
 			previewEl.style.display = 'none';
 			area.style.display = '';
 			const label = nrT('memo.preview');
-			modeBtn.title = label;
 			modeBtn.setAttribute('aria-label', label);
 			nrMountIcon(modeBtn, 'eye', '');
 			if (shouldFocus) {
 				try {
-					area.focus();
+					area.focus({ preventScroll: true });
 					const len = area.value.length;
 					area.setSelectionRange(len, len);
 				} catch (e) {
@@ -5609,7 +5601,7 @@ function nrOpenMemoPopover(opts) {
 	const restoreFocus = () => {
 		try {
 			if (prevFocus && prevFocus.isConnected && typeof prevFocus.focus === 'function') {
-				prevFocus.focus();
+				prevFocus.focus({ preventScroll: true });
 			}
 		} catch (e) {
 			/* 忽略 */
@@ -5991,7 +5983,7 @@ function nrOpenMemoPopover(opts) {
 			if (disposed) return;
 			if (initialMode === 'edit' && mode === 'edit') {
 				try {
-					area.focus();
+					area.focus({ preventScroll: true });
 					const len = area.value.length;
 					area.setSelectionRange(len, len);
 				} catch (e) {
@@ -5999,7 +5991,7 @@ function nrOpenMemoPopover(opts) {
 				}
 			} else if (initialMode === 'preview' && mode === 'preview' && typeof modeBtn.focus === 'function') {
 				try {
-					modeBtn.focus();
+					modeBtn.focus({ preventScroll: true });
 				} catch (e) {
 					/* 忽略 */
 				}
@@ -6046,7 +6038,6 @@ function nrIconButton(doc, icon, title, className) {
 	const btn = doc.createElement('button');
 	btn.className = className || 'nr-tool';
 	btn.type = 'button';
-	btn.title = title;
 	btn.setAttribute('aria-label', title);
 	nrMountIcon(btn, icon, title ? title.slice(0, 1) : '');
 	return btn;
@@ -6106,6 +6097,7 @@ function nrEnsureViewShell(plugin, view) {
 		drawerSig: '',
 		drawerOpen: false,
 		tab: 'todo',
+		commentFilter: 'all',
 		renderComp: null,
 	};
 	view.__nrShell = shell;
@@ -6176,13 +6168,26 @@ function nrEnsureViewShell(plugin, view) {
 				}
 				return;
 			}
+			if (act === 'comment-filter') {
+				const nextFilter = actionBtn.getAttribute('data-filter');
+				if (view.__nrShell && (nextFilter === 'all' || nextFilter === 'open' || nextFilter === 'resolved')) {
+					view.__nrShell.commentFilter = nextFilter;
+					view.__nrShell.drawerSig = '';
+					nrRefreshDrawer(plugin, view);
+				}
+				return;
+			}
 
 			// 卡片级动作
 			const card = actionBtn.closest('.nr-card');
 			if (!card) return;
 			const kind = card.getAttribute('data-kind');
 			const id = card.getAttribute('data-id');
-			if (act === 'resolve') plugin.resolveItem(view, kind, id);
+			if (act === 'resolve') {
+				plugin.resolveItem(view, kind, id, {
+					noteOnly: !!(view.__nrShell && view.__nrShell.tab === 'comments'),
+				});
+			}
 			else if (act === 'edit') plugin.editItem(view, kind, id, actionBtn);
 			else if (act === 'delete') plugin.deleteItem(view, kind, id);
 			return;
@@ -6249,6 +6254,7 @@ function nrRemoveViewShell(view) {
 		shell.contentEl.classList.remove('nr-shell-on');
 		shell.contentEl.classList.remove('nr-drawer-open');
 		shell.contentEl.classList.remove('nr-drawer-overlay');
+		shell.contentEl.classList.remove('nr-topbar-empty');
 		if (shell.contentEl.style && shell.contentEl.style.removeProperty) {
 			shell.contentEl.style.removeProperty('--nr-drawer-width');
 		}
@@ -6270,14 +6276,27 @@ function nrGetTopbarTools(plugin) {
 	return out;
 }
 
+function nrIsTopbarChipVisible(plugin, key) {
+	const raw = plugin && plugin.settings && plugin.settings.topbarChips;
+	if (!raw || typeof raw !== 'object') return true;
+	return raw[key] !== false;
+}
+
 function nrRefreshTopbar(plugin, view, value) {
 	const shell = view.__nrShell;
 	if (!shell) return;
 	const { doc } = nrGetDomEnv(shell.topbar);
 	const progress = value.progress;
 	const counts = progress.counts || {};
-	// 只有「带文字且未解决」的划词批注才算待处理；纯高亮不进待办计数
+	// 只有「带文字且未解决」的划词批注和可跳转的段落备注计入顶栏批注计数；纯高亮不进待办计数
 	const inlineOpen = value.inlineMarks.filter((m) => nrInlineIsPending(m)).length;
+	const inlineJumpableOpen = value.inlineMarks.filter(
+		(m) => nrInlineIsPending(m) && !m.isOrphaned && typeof m._from === 'number'
+	).length;
+	const blockNotesOpen = (value.marks || []).filter(
+		(m) => m._nodeIndex >= 0 && String(m.note || '').trim() && !m.resolved
+	).length;
+	const commentsOpen = blockNotesOpen + inlineJumpableOpen;
 
 	const countSig = Object.keys(counts)
 		.sort()
@@ -6294,6 +6313,9 @@ function nrRefreshTopbar(plugin, view, value) {
 		);
 	const vis = nrGetTopbarTools(plugin);
 	const toolsSig = NR_TOPBAR_TOOLS.map((t) => (vis[t.id] ? '1' : '0')).join('');
+	const nonDoneIds = (value.statuses || []).filter((s) => !s.countsAsDone).map((s) => s.id);
+	const chipKeys = ['progress', 'unmarked'].concat(nonDoneIds, ['comments']);
+	const chipsSig = chipKeys.map((k) => (nrIsTopbarChipVisible(plugin, k) ? '1' : '0')).join('');
 	const sig = [
 		nrGetLocale(),
 		value.statusSig || '',
@@ -6303,6 +6325,7 @@ function nrRefreshTopbar(plugin, view, value) {
 		countSig,
 		progress.unmarked,
 		inlineOpen,
+		commentsOpen,
 		value.dim ? 1 : 0,
 		value.autoMark ? 1 : 0,
 		value.inlineMarks.length,
@@ -6311,6 +6334,7 @@ function nrRefreshTopbar(plugin, view, value) {
 		memoOpen ? 1 : 0,
 		shell.drawerOpen ? 1 : 0,
 		toolsSig,
+		chipsSig,
 	].join('|');
 	if (shell.topSig === sig) return;
 	shell.topSig = sig;
@@ -6318,49 +6342,51 @@ function nrRefreshTopbar(plugin, view, value) {
 	const bar = shell.topbar;
 	bar.textContent = '';
 
-	const left = doc.createElement('div');
-	left.className = 'nr-topbar-progress';
+	if (nrIsTopbarChipVisible(plugin, 'progress')) {
+		const left = doc.createElement('div');
+		left.className = 'nr-topbar-progress';
 
-	const progressLabel = nrFormatProgressLabel(progress, value.statuses, { inlineOpen });
-	const track = doc.createElement('div');
-	track.className = 'nr-progress-track';
-	track.setAttribute('role', 'progressbar');
-	track.setAttribute('aria-valuemin', '0');
-	track.setAttribute('aria-valuemax', '100');
-	track.setAttribute('aria-valuenow', String(progress.percent));
-	track.setAttribute('aria-label', progressLabel);
-	const fill = doc.createElement('div');
-	fill.className = 'nr-progress-fill';
-	fill.style.width = `${progress.percent}%`;
-	if (progress.percent >= 100) fill.classList.add('is-full');
-	track.appendChild(fill);
-	left.appendChild(track);
+		const progressLabel = nrFormatProgressLabel(progress, value.statuses, { inlineOpen });
+		const track = doc.createElement('div');
+		track.className = 'nr-progress-track';
+		track.setAttribute('role', 'progressbar');
+		track.setAttribute('aria-valuemin', '0');
+		track.setAttribute('aria-valuemax', '100');
+		track.setAttribute('aria-valuenow', String(progress.percent));
+		track.setAttribute('aria-label', progressLabel);
+		const fill = doc.createElement('div');
+		fill.className = 'nr-progress-fill';
+		fill.style.width = `${progress.percent}%`;
+		if (progress.percent >= 100) fill.classList.add('is-full');
+		track.appendChild(fill);
+		left.appendChild(track);
 
-	const allDone =
-		progress.total > 0 && progress.done >= progress.total && progress.unresolvedNotes === 0 && inlineOpen === 0;
-	if (allDone) {
-		const doneIco = doc.createElement('span');
-		doneIco.className = 'nr-progress-ico';
-		nrMountIcon(doneIco, 'check-circle-2', '');
-		left.appendChild(doneIco);
+		const allDone =
+			progress.total > 0 && progress.done >= progress.total && progress.unresolvedNotes === 0 && inlineOpen === 0;
+		if (allDone) {
+			const doneIco = doc.createElement('span');
+			doneIco.className = 'nr-progress-ico';
+			nrMountIcon(doneIco, 'check-circle-2', '');
+			left.appendChild(doneIco);
+		}
+		const text = doc.createElement('span');
+		text.className = 'nr-progress-text';
+		if (allDone) text.classList.add('is-full');
+		// 文案跟随状态名称与当前语言：单个完成态用它的名字，多个用「已完成 / Done」
+		text.textContent = progressLabel;
+		left.appendChild(text);
+		bar.appendChild(left);
 	}
-	const text = doc.createElement('span');
-	text.className = 'nr-progress-text';
-	if (allDone) text.classList.add('is-full');
-	// 文案跟随状态名称与当前语言：单个完成态用它的名字，多个用「已完成 / Done」
-	text.textContent = progressLabel;
-	left.appendChild(text);
-	bar.appendChild(left);
 
 	const filters = doc.createElement('div');
 	filters.className = 'nr-topbar-filters';
 
-	const mkChip = (filter, label, count, color) => {
+	const mkChip = (filter, label, count, color, ariaLabel) => {
 		const btn = doc.createElement('button');
 		btn.className = 'nr-chip';
 		btn.type = 'button';
 		btn.setAttribute('data-filter', filter);
-		btn.setAttribute('aria-label', nrT('topbar.chipAria', { label, count }));
+		btn.setAttribute('aria-label', ariaLabel || nrT('topbar.chipAria', { label, count }));
 		if (color) {
 			btn.style.setProperty('--nr-chip-color', color);
 			const dot = doc.createElement('span');
@@ -6380,14 +6406,27 @@ function nrRefreshTopbar(plugin, view, value) {
 		return btn;
 	};
 
-	filters.appendChild(mkChip('unmarked', nrT('topbar.unmarked'), progress.unmarked));
+	if (nrIsTopbarChipVisible(plugin, 'unmarked')) {
+		filters.appendChild(mkChip('unmarked', nrT('topbar.unmarked'), progress.unmarked));
+	}
 	// 每个「非完成态」状态一枚胶囊，完全由 settings.statuses 驱动
 	for (const status of value.statuses) {
 		if (status.countsAsDone) continue;
+		if (!nrIsTopbarChipVisible(plugin, status.id)) continue;
 		filters.appendChild(mkChip(status.id, status.label, counts[status.id] || 0, status.color));
 	}
-	filters.appendChild(mkChip('inline', nrT('topbar.comments'), inlineOpen, null));
-	bar.appendChild(filters);
+	if (nrIsTopbarChipVisible(plugin, 'comments')) {
+		filters.appendChild(
+			mkChip(
+				'inline',
+				nrT('topbar.comments'),
+				commentsOpen,
+				null,
+				nrT('topbar.commentsChipAria', { count: commentsOpen })
+			)
+		);
+	}
+	if (filters.children.length > 0) bar.appendChild(filters);
 
 	const tools = doc.createElement('div');
 	tools.className = 'nr-topbar-tools';
@@ -6488,6 +6527,10 @@ function nrRefreshTopbar(plugin, view, value) {
 
 	if (normalToolCount > 0 || vis.clear) {
 		bar.appendChild(tools);
+	}
+	const topbarEmpty = bar.children.length === 0;
+	if (shell.contentEl && shell.contentEl.classList) {
+		shell.contentEl.classList.toggle('nr-topbar-empty', topbarEmpty);
 	}
 	const win = nrGetDomEnv(bar).win;
 	if (win && typeof win.requestAnimationFrame === 'function') {
@@ -6607,8 +6650,8 @@ function nrCollectTodoItems(value) {
 	return items;
 }
 
-/** 汇总所有带文字内容的批注/备注（含已解决与原文已改） */
-function nrCollectCommentItems(value) {
+/** 汇总所有带文字内容的批注/备注（含已解决与原文已改）；可选按 'open' | 'resolved' 过滤 */
+function nrCollectCommentItems(value, filter) {
 	const items = [];
 	for (const mark of value.marks || []) {
 		if (!String(mark.note || '').trim()) continue;
@@ -6617,6 +6660,7 @@ function nrCollectCommentItems(value) {
 			id: mark.id,
 			nodeIndex: mark._nodeIndex,
 			startLine: mark.startLine || 0,
+			resolved: mark.resolved === true,
 		});
 	}
 	for (const mark of value.inlineMarks || []) {
@@ -6626,9 +6670,12 @@ function nrCollectCommentItems(value) {
 			id: mark.id,
 			nodeIndex: -1,
 			startLine: mark.startLine || 0,
+			resolved: mark.resolved === true,
 		});
 	}
 	items.sort((a, b) => a.startLine - b.startLine);
+	if (filter === 'open') return items.filter((x) => !x.resolved);
+	if (filter === 'resolved') return items.filter((x) => x.resolved);
 	return items;
 }
 
@@ -6722,9 +6769,9 @@ function nrCardFor(plugin, view, value, item) {
 			inh.textContent = nrT('drawer.inherited');
 			badgeRow.appendChild(inh);
 		}
-		if (mark && mark.resolved) {
+		if (mark && String(mark.note || '').trim() && mark.resolved) {
 			const done = doc.createElement('span');
-			done.className = 'nr-badge nr-badge--ghost';
+			done.className = 'nr-badge nr-badge--success';
 			done.textContent = nrT('inline.resolvedBadge');
 			badgeRow.appendChild(done);
 		}
@@ -6744,7 +6791,7 @@ function nrCardFor(plugin, view, value, item) {
 		badgeRow.appendChild(badge);
 		if (inline.resolved) {
 			const ok = doc.createElement('span');
-			ok.className = 'nr-badge nr-badge--ghost';
+			ok.className = 'nr-badge nr-badge--success';
 			ok.textContent = nrT('inline.resolvedBadge');
 			badgeRow.appendChild(ok);
 		}
@@ -6753,7 +6800,7 @@ function nrCardFor(plugin, view, value, item) {
 		const orphan = doc.createElement('span');
 		orphan.className = 'nr-badge nr-badge--warn';
 		orphan.textContent = nrT('drawer.orphan');
-		orphan.title = nrT('drawer.orphanTip');
+		orphan.setAttribute('aria-label', nrT('drawer.orphanTip'));
 		badgeRow.appendChild(orphan);
 	}
 	if (badgeRow.childNodes.length) main.appendChild(badgeRow);
@@ -6761,7 +6808,7 @@ function nrCardFor(plugin, view, value, item) {
 	const excerpt = doc.createElement('div');
 	excerpt.className = 'nr-card-excerpt';
 	const excerptText = node
-		? nrTruncate(node.rawHeadLine.replace(/^\s*[-*+]\s+/, ''), 160)
+		? nrTruncate(nrStripMarkdown(node.rawHeadLine) || node.rawHeadLine.trim(), 160)
 		: inline
 		? `「${nrTruncate(inline.selectedText, 120)}」`
 		: mark
@@ -6769,7 +6816,6 @@ function nrCardFor(plugin, view, value, item) {
 		: '';
 	excerpt.textContent = excerptText;
 	main.appendChild(excerpt);
-	main.setAttribute('aria-label', `${lineTag.textContent} ${excerptText}`.trim());
 
 	const noteText = inline ? inline.comment : mark ? mark.note : '';
 	if (noteText) {
@@ -6787,12 +6833,14 @@ function nrCardFor(plugin, view, value, item) {
 		const isResolved =
 			item.kind === 'inline'
 				? !!(inline && inline.resolved)
-				: !!(mark && mark.resolved);
+				: shell && shell.tab === 'comments'
+				? !!(mark && mark.resolved)
+				: nrIsBlockActionResolved(value, item.nodeIndex, mark);
 		const resolve = nrMakeIconLabelBtn(
 			doc,
 			isResolved ? 'undo-2' : 'check',
 			isResolved ? nrT('inline.markUnresolved') : nrT('inline.markResolved'),
-			`nr-card-btn${isResolved ? ' is-resolved' : ''}`
+			`nr-card-btn${isResolved ? ' is-resolved' : ' nr-card-btn--resolve'}`
 		);
 		resolve.setAttribute('data-act', 'resolve');
 		resolve.setAttribute('data-resolved', isResolved ? '1' : '0');
@@ -6808,7 +6856,6 @@ function nrCardFor(plugin, view, value, item) {
 	del.type = 'button';
 	del.setAttribute('data-act', 'delete');
 	const delLabel = nrT('common.delete');
-	del.title = delLabel;
 	del.setAttribute('aria-label', delLabel);
 	nrMountIcon(del, 'trash-2', '');
 	actions.appendChild(del);
@@ -6824,11 +6871,20 @@ function nrRefreshDrawer(plugin, view) {
 	if (!value) return;
 	const { doc } = nrGetDomEnv(shell.drawer);
 
+	const commentFilter =
+		shell.commentFilter === 'open' || shell.commentFilter === 'resolved' ? shell.commentFilter : 'all';
+	const allComments = nrCollectCommentItems(value);
+	const openComments = allComments.filter((x) => !x.resolved);
+	const resolvedComments = allComments.filter((x) => x.resolved);
 	const items =
 		shell.tab === 'all'
 			? nrCollectAllItems(value)
 			: shell.tab === 'comments'
-			? nrCollectCommentItems(value)
+			? commentFilter === 'open'
+				? openComments
+				: commentFilter === 'resolved'
+				? resolvedComments
+				: allComments
 			: nrCollectTodoItems(value);
 	const memoText = String(value.noteMemo || '').trim();
 	const hasMemo = !!memoText;
@@ -6842,7 +6898,7 @@ function nrRefreshDrawer(plugin, view) {
 		(exportCfg.includeStatusIds || []).slice().sort().join(','),
 	].join(':');
 	const markSig = nrMarkSignature(value.marks, value.inlineMarks);
-	const sig = `${nrGetLocale()}|${shell.tab}|${value.statusSig || ''}|${markSig}|${items.length}|${nrPathHashHex(memoText)}|${exportSig}`;
+	const sig = `${nrGetLocale()}|${shell.tab}|${commentFilter}|${value.statusSig || ''}|${markSig}|${items.length}|${nrPathHashHex(memoText)}|${exportSig}`;
 	if (shell.drawerSig === sig) return;
 	shell.drawerSig = sig;
 
@@ -6868,9 +6924,13 @@ function nrRefreshDrawer(plugin, view) {
 	tabs.className = 'nr-drawer-tabs';
 	tabs.setAttribute('role', 'tablist');
 	const todoCount = nrCollectTodoItems(value).length;
-	const commentCount = nrCollectCommentItems(value).length;
+	const commentCount = allComments.length;
+	const tabIds = {};
 	const mkTab = (id, label) => {
 		const btn = doc.createElement('button');
+		const tabId = nrUid('nr_tab');
+		tabIds[id] = tabId;
+		btn.id = tabId;
 		btn.className = 'nr-drawer-tab';
 		btn.type = 'button';
 		btn.setAttribute('role', 'tab');
@@ -6886,24 +6946,40 @@ function nrRefreshDrawer(plugin, view) {
 	tabs.appendChild(mkTab('all', nrT('drawer.tabAll')));
 	drawer.appendChild(tabs);
 
+	if (shell.tab === 'comments') {
+		const openCount = openComments.length;
+		const resolvedCount = resolvedComments.length;
+		const sub = doc.createElement('div');
+		sub.className = 'nr-drawer-subfilters';
+		sub.setAttribute('role', 'group');
+		sub.setAttribute('aria-labelledby', tabIds.comments);
+		const mkSub = (id, label) => {
+			const btn = doc.createElement('button');
+			btn.className = 'nr-drawer-subfilter';
+			btn.type = 'button';
+			btn.setAttribute('data-act', 'comment-filter');
+			btn.setAttribute('data-filter', id);
+			btn.setAttribute('aria-pressed', commentFilter === id ? 'true' : 'false');
+			if (commentFilter === id) btn.classList.add('is-active');
+			btn.textContent = label;
+			return btn;
+		};
+		sub.appendChild(mkSub('all', nrT('drawer.filterAll', { count: allComments.length })));
+		sub.appendChild(mkSub('open', nrT('drawer.filterOpen', { count: openCount })));
+		sub.appendChild(mkSub('resolved', nrT('drawer.filterResolved', { count: resolvedCount })));
+		drawer.appendChild(sub);
+	}
+
 	const list = doc.createElement('div');
 	list.className = 'nr-drawer-list';
 	list.setAttribute('role', 'tabpanel');
-	list.setAttribute(
-		'aria-label',
-		shell.tab === 'all'
-			? nrT('drawer.tabAll')
-			: shell.tab === 'comments'
-			? nrT('drawer.tabComments', { count: commentCount })
-			: nrT('drawer.tabTodo', { count: todoCount })
-	);
+	list.setAttribute('aria-labelledby', tabIds[shell.tab] || tabIds.todo);
 	if (hasMemo) {
 		const memoCard = doc.createElement('div');
 		memoCard.className = 'nr-memo-card';
 		memoCard.setAttribute('role', 'button');
 		memoCard.setAttribute('tabindex', '0');
 		memoCard.setAttribute('data-act', 'open-memo');
-		memoCard.setAttribute('aria-label', `${nrT('memo.title')} — ${nrT('memo.editHint')}`);
 
 		const memoHead = doc.createElement('div');
 		memoHead.className = 'nr-memo-card-head';
@@ -6912,11 +6988,15 @@ function nrRefreshDrawer(plugin, view) {
 		nrMountIcon(memoIco, 'notebook-pen', '');
 		memoHead.appendChild(memoIco);
 		const memoTitle = doc.createElement('span');
+		const memoTitleId = nrUid('nr_memo_card_title');
+		memoTitle.id = memoTitleId;
 		memoTitle.className = 'nr-memo-card-title';
 		memoTitle.textContent = nrT('memo.title');
 		memoHead.appendChild(memoTitle);
+		memoCard.setAttribute('aria-labelledby', memoTitleId);
 		const editIco = doc.createElement('span');
 		editIco.className = 'nr-memo-card-edit';
+		editIco.setAttribute('aria-label', nrT('memo.editHint'));
 		nrMountIcon(editIco, 'pencil', '');
 		memoHead.appendChild(editIco);
 		memoCard.appendChild(memoHead);
@@ -6934,7 +7014,11 @@ function nrRefreshDrawer(plugin, view) {
 			shell.tab === 'all'
 				? nrT('drawer.emptyAll')
 				: shell.tab === 'comments'
-				? nrT('drawer.emptyComments')
+				? commentFilter === 'open'
+					? nrT('drawer.emptyCommentsOpen')
+					: commentFilter === 'resolved'
+					? nrT('drawer.emptyCommentsResolved')
+					: nrT('drawer.emptyComments')
 				: nrT('drawer.emptyTodo');
 		list.appendChild(empty);
 	} else {
@@ -6956,7 +7040,6 @@ function nrRefreshDrawer(plugin, view) {
 	);
 	const copyTip = nrFormatExportTooltip(plugin);
 	copyBtn.setAttribute('data-act', 'copy-export');
-	copyBtn.title = copyTip;
 	copyBtn.setAttribute('aria-label', copyTip);
 	split.appendChild(copyBtn);
 
@@ -6968,7 +7051,6 @@ function nrRefreshDrawer(plugin, view) {
 	caretBtn.setAttribute('aria-haspopup', 'dialog');
 	caretBtn.setAttribute('aria-expanded', menuOpen ? 'true' : 'false');
 	const menuLabel = nrT('drawer.exportOptions');
-	caretBtn.title = menuLabel;
 	caretBtn.setAttribute('aria-label', menuLabel);
 	nrMountIcon(caretBtn, 'chevron-up', '▾');
 	split.appendChild(caretBtn);
@@ -7078,6 +7160,7 @@ function nrRefreshViewShell(plugin, view) {
 		if (!nrViewIsSource(view) && view.file && nrIsMemoPopoverOpenFor(view.file.path)) nrCloseActivePopover();
 		if (nrIsExportPopoverOpenFor(view)) nrCloseExportPopover();
 		shell.contentEl.classList.remove('nr-drawer-open');
+		shell.contentEl.classList.remove('nr-topbar-empty');
 		shell.topSig = '';
 		shell.drawerSig = '';
 		if (shell.drawerOpen) {
@@ -7127,9 +7210,8 @@ function nrOpenClearDialog(plugin, view, anchorEl) {
 
 	const counts = value.progress.counts || {};
 	const inlineCount = value.inlineMarks.length;
-	const unresolvedInline = value.inlineMarks.filter((m) => nrInlineIsPending(m)).length;
 	const memoLen = String(value.noteMemo || '').trim().length;
-	const risky = (value.progress.actionableTotal || 0) + unresolvedInline + (memoLen > 0 ? 1 : 0);
+	const risky = nrCollectTodoItems(value).length + (memoLen > 0 ? 1 : 0);
 
 	const el = doc.createElement('div');
 	el.className = 'nr-dialog';
@@ -7170,7 +7252,7 @@ function nrOpenClearDialog(plugin, view, anchorEl) {
 	let unbind = null;
 	let unbindFocusTrap = null;
 	let closed = false;
-	const close = () => {
+	const close = (skipRestore) => {
 		if (closed) return;
 		closed = true;
 		if (unbind) {
@@ -7195,8 +7277,8 @@ function nrOpenClearDialog(plugin, view, anchorEl) {
 		if (el.parentNode) el.parentNode.removeChild(el);
 		if (nrActiveClearDialog && nrActiveClearDialog.el === el) nrActiveClearDialog = null;
 		try {
-			if (prevFocus && prevFocus.isConnected && typeof prevFocus.focus === 'function') {
-				prevFocus.focus();
+			if (!skipRestore && prevFocus && prevFocus.isConnected && typeof prevFocus.focus === 'function') {
+				prevFocus.focus({ preventScroll: true });
 			}
 		} catch (e) {
 			/* 忽略 */
@@ -7264,7 +7346,7 @@ function nrOpenClearDialog(plugin, view, anchorEl) {
 		naturalWidth: false,
 	});
 
-	unbind = nrBindDismiss(doc, el, () => close());
+	unbind = nrBindDismiss(doc, el, (source) => close(source === 'outside'));
 	unbindFocusTrap = nrBindFocusTrap(el);
 	try {
 		if (typeof cancel.focus === 'function') cancel.focus();
@@ -7367,7 +7449,6 @@ function nrSyncExportBtnState(plugin, view) {
 		const icoSlot = mainBtn.querySelector ? mainBtn.querySelector('.nr-btn-ico') : null;
 		if (icoSlot) nrMountIcon(icoSlot, cfg.includeAiPrompt ? 'sparkles' : 'clipboard-copy', '');
 		const tip = nrFormatExportTooltip(plugin);
-		mainBtn.title = tip;
 		if (typeof mainBtn.setAttribute === 'function') mainBtn.setAttribute('aria-label', tip);
 	}
 	const caretBtn = drawer.querySelector('[data-act="export-menu"]');
@@ -7417,7 +7498,7 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 		nrSyncExportBtnState(plugin, view);
 		if (restoreFocus && anchorEl && anchorEl.isConnected && typeof anchorEl.focus === 'function') {
 			try {
-				anchorEl.focus();
+				anchorEl.focus({ preventScroll: true });
 			} catch (e) {
 				/* 忽略 */
 			}
@@ -7427,7 +7508,6 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 	const closeBtn = doc.createElement('button');
 	closeBtn.className = 'nr-popover-x';
 	closeBtn.type = 'button';
-	closeBtn.title = nrT('common.close');
 	closeBtn.setAttribute('aria-label', nrT('common.close'));
 	nrMountIcon(closeBtn, 'x', '×');
 	closeBtn.addEventListener('click', (ev) => {
@@ -7541,7 +7621,6 @@ function nrOpenExportOptionsPopover(plugin, view, anchorEl) {
 	editPromptBtn.className = 'nr-export-edit-btn';
 	editPromptBtn.type = 'button';
 	const editPromptLabel = nrT('drawer.exportEditPrompt');
-	editPromptBtn.title = editPromptLabel;
 	editPromptBtn.setAttribute('aria-label', editPromptLabel);
 	nrMountIcon(editPromptBtn, 'pencil', '');
 	editPromptBtn.addEventListener('click', (ev) => {
@@ -7837,11 +7916,6 @@ class NrSettingsTab extends PluginSettingTab {
 		containerEl.addClass('nr-settings');
 		const doc = containerEl.ownerDocument || document;
 
-		containerEl.createEl('p', {
-			cls: 'nr-settings-desc',
-			text: nrT('settings.intro'),
-		});
-
 		// 1. 常规与状态类别
 		new Setting(containerEl).setName(nrT('settings.headingGeneral')).setHeading();
 
@@ -7870,6 +7944,16 @@ class NrSettingsTab extends PluginSettingTab {
 
 		// 2. 顶栏与面板
 		new Setting(containerEl).setName(nrT('settings.headingToolbar')).setHeading();
+
+		new Setting(containerEl)
+			.setName(nrT('settings.topbarChipsName'))
+			.setDesc(nrT('settings.topbarChipsDesc'));
+
+		if (!this.plugin.settings.topbarChips || typeof this.plugin.settings.topbarChips !== 'object') {
+			this.plugin.settings.topbarChips = {};
+		}
+		this._topbarChipsGrid = containerEl.createDiv({ cls: 'nr-settings-tools-grid' });
+		this.renderTopbarChipsGrid();
 
 		new Setting(containerEl)
 			.setName(nrT('settings.topbarToolsName'))
@@ -8002,6 +8086,19 @@ class NrSettingsTab extends PluginSettingTab {
 				});
 			});
 
+		this._autoInlineDropdown = null;
+		new Setting(containerEl)
+			.setName(nrT('settings.autoInlineStatusName'))
+			.setDesc(nrT('settings.autoInlineStatusDesc'))
+			.addDropdown((dropdown) => {
+				this._autoInlineDropdown = dropdown;
+				this.populateAutoInlineDropdown();
+				dropdown.onChange(async (value) => {
+					this.plugin.settings.autoInlineCommentStatusId = value || '';
+					await this.plugin.saveSettings();
+				});
+			});
+
 		new Setting(containerEl)
 			.setName(nrT('settings.dimOpacityName'))
 			.setDesc(nrT('settings.dimOpacityDesc'))
@@ -8122,7 +8219,11 @@ class NrSettingsTab extends PluginSettingTab {
 		const promptArea = promptWrap.createEl('textarea', { cls: 'nr-settings-textarea' });
 		promptArea.rows = 4;
 		promptArea.spellcheck = false;
-		promptArea.setAttribute('aria-label', nrT('settings.aiPromptName'));
+		if (promptSetting && promptSetting.nameEl) {
+			const promptLabelId = nrUid('nr_ai_prompt_label');
+			promptSetting.nameEl.id = promptLabelId;
+			promptArea.setAttribute('aria-labelledby', promptLabelId);
+		}
 		const defaultPrompt = nrT('export.aiIntro');
 		promptArea.value =
 			typeof this.plugin.settings.aiPromptTemplate === 'string' && this.plugin.settings.aiPromptTemplate.trim()
@@ -8221,9 +8322,52 @@ class NrSettingsTab extends PluginSettingTab {
 		}
 	}
 
-	/** 填充「写段落备注时自动标记为」下拉框（不自动标记 + 所有非完成态） */
-	populateAutoNoteDropdown() {
-		const dropdown = this._autoNoteDropdown;
+	/** 渲染「顶栏进度与计数项」勾选网格（动态跟随自定义状态） */
+	renderTopbarChipsGrid() {
+		const grid = this._topbarChipsGrid;
+		if (!grid) return;
+		grid.textContent = '';
+		if (!this.plugin.settings.topbarChips || typeof this.plugin.settings.topbarChips !== 'object') {
+			this.plugin.settings.topbarChips = {};
+		}
+		const items = [
+			{ key: 'progress', icon: 'check-circle-2', label: nrT('settings.chipProgress'), color: null },
+			{ key: 'unmarked', icon: 'circle-dashed', label: nrT('topbar.unmarked'), color: null },
+		];
+		for (const s of this.plugin.settings.statuses || []) {
+			if (s.countsAsDone) continue;
+			items.push({ key: s.id, icon: null, label: s.label, color: s.color });
+		}
+		items.push({ key: 'comments', icon: 'message-square', label: nrT('topbar.comments'), color: null });
+
+		for (const item of items) {
+			const enabled = this.plugin.settings.topbarChips[item.key] !== false;
+			const chip = grid.createEl('label', {
+				cls: `nr-settings-tool-chip${enabled ? ' is-checked' : ''}`,
+			});
+			const input = chip.createEl('input', { type: 'checkbox' });
+			input.checked = enabled;
+			if (item.color) {
+				const ico = chip.createSpan({ cls: 'nr-settings-tool-ico' });
+				ico.setAttribute('aria-hidden', 'true');
+				const dot = ico.createSpan({ cls: 'nr-chip-dot' });
+				dot.style.setProperty('--nr-chip-color', item.color);
+			} else {
+				const ico = chip.createSpan({ cls: 'nr-settings-tool-ico' });
+				nrMountIcon(ico, item.icon, '');
+			}
+			chip.createSpan({ cls: 'nr-settings-tool-label', text: item.label });
+			input.addEventListener('change', async () => {
+				this.plugin.settings.topbarChips[item.key] = input.checked;
+				chip.classList.toggle('is-checked', input.checked);
+				await this.plugin.saveSettings();
+				this.plugin.refreshAllViews();
+			});
+		}
+	}
+
+	/** 填充「不自动标记 + 所有非完成态」下拉框 */
+	populateStatusDropdown(dropdown, currentId) {
 		if (!dropdown) return;
 		const selectEl = dropdown.selectEl;
 		if (selectEl) {
@@ -8235,13 +8379,27 @@ class NrSettingsTab extends PluginSettingTab {
 			if (s.countsAsDone) continue;
 			dropdown.addOption(s.id, s.label);
 		}
-		const cur = this.plugin.autoNoteStatusId() || '';
-		dropdown.setValue(cur);
+		dropdown.setValue(currentId || '');
+	}
+
+	/** 填充「写段落备注时自动标记为」下拉框 */
+	populateAutoNoteDropdown() {
+		this.populateStatusDropdown(this._autoNoteDropdown, this.plugin.autoNoteStatusId() || '');
+	}
+
+	/** 填充「写行内批注时自动标记所属段落为」下拉框 */
+	populateAutoInlineDropdown() {
+		this.populateStatusDropdown(
+			this._autoInlineDropdown,
+			this.plugin.autoInlineCommentStatusId() || ''
+		);
 	}
 
 	/** 状态改名或切换「计入进度」后，原地同步页面下方的依赖文案与下拉选项 */
 	refreshDependentSettings() {
 		this.populateAutoNoteDropdown();
+		this.populateAutoInlineDropdown();
+		this.renderTopbarChipsGrid();
 		if (this._cmdHint2El) {
 			const firstStatus = this.plugin.settings.statuses && this.plugin.settings.statuses[0];
 			const firstStatusLabel = firstStatus && firstStatus.label ? firstStatus.label : nrT('status.confirmed');
@@ -8273,6 +8431,7 @@ class NrSettingsTab extends PluginSettingTab {
 					? this.plugin.settings.exportOptions.includeStatusIds.slice()
 					: [];
 			const prevAutoNoteStatusId = this.plugin.settings.autoNoteStatusId;
+			const prevAutoInlineStatusId = this.plugin.settings.autoInlineCommentStatusId;
 			this.plugin.settings.statuses = nrDefaultStatusesForLocale(nrGetLocale());
 			if (this.plugin.settings.exportOptions && Array.isArray(this.plugin.settings.exportOptions.includeStatusIds)) {
 				const validIds = new Set(this.plugin.settings.statuses.map((s) => s.id));
@@ -8289,6 +8448,7 @@ class NrSettingsTab extends PluginSettingTab {
 				async () => {
 					this.plugin.settings.statuses = prev;
 					this.plugin.settings.autoNoteStatusId = prevAutoNoteStatusId;
+					this.plugin.settings.autoInlineCommentStatusId = prevAutoInlineStatusId;
 					if (this.plugin.settings.exportOptions && Array.isArray(this.plugin.settings.exportOptions.includeStatusIds)) {
 						this.plugin.settings.exportOptions.includeStatusIds = prevExportIds;
 					}
@@ -8361,6 +8521,7 @@ class NrSettingsTab extends PluginSettingTab {
 				ico.style.setProperty('--nr-color-fg', nrContrastTextColor(color.value));
 				await this.plugin.saveSettings();
 				this.plugin.refreshAllViews();
+				this.renderTopbarChipsGrid();
 			});
 
 			const icon = row.createEl('input', { type: 'text', cls: 'nr-settings-input nr-settings-icon' });
@@ -8430,7 +8591,6 @@ class NrSettingsTab extends PluginSettingTab {
 			upBtn.className = 'nr-settings-move';
 			upBtn.type = 'button';
 			upBtn.disabled = index === 0;
-			upBtn.title = nrT('settings.moveUpAria');
 			upBtn.setAttribute('aria-label', nrT('settings.moveUpAria'));
 			nrMountIcon(upBtn, 'chevron-up', '↑');
 			upBtn.addEventListener('click', async () => {
@@ -8448,7 +8608,6 @@ class NrSettingsTab extends PluginSettingTab {
 			downBtn.className = 'nr-settings-move';
 			downBtn.type = 'button';
 			downBtn.disabled = index === statuses.length - 1;
-			downBtn.title = nrT('settings.moveDownAria');
 			downBtn.setAttribute('aria-label', nrT('settings.moveDownAria'));
 			nrMountIcon(downBtn, 'chevron-down', '↓');
 			downBtn.addEventListener('click', async () => {
@@ -8464,7 +8623,6 @@ class NrSettingsTab extends PluginSettingTab {
 
 			const del = row.createEl('button', { cls: 'nr-settings-del' });
 			del.type = 'button';
-			del.title = nrT('settings.deleteStatusAria');
 			del.setAttribute('aria-label', nrT('settings.deleteStatusAria'));
 			nrMountIcon(del, 'x', '×');
 			del.addEventListener('click', async () => {
@@ -8672,6 +8830,15 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			else merged.autoNoteStatusId = nonDoneFallback ? nonDoneFallback.id : '';
 		}
 		delete merged.autoIssueOnNote;
+		if (
+			typeof raw.autoInlineCommentStatusId === 'string' &&
+			raw.autoInlineCommentStatusId &&
+			merged.statuses.some((s) => s.id === raw.autoInlineCommentStatusId && !s.countsAsDone)
+		) {
+			merged.autoInlineCommentStatusId = raw.autoInlineCommentStatusId;
+		} else {
+			merged.autoInlineCommentStatusId = '';
+		}
 		if (typeof merged.dimOpacity !== 'number') merged.dimOpacity = 0.6;
 		// 旧版本默认值是 0.48（一个不好理解的档位）；未改过设置的用户一次性迁到 0.6
 		if (!raw.rev && merged.dimOpacity === 0.48) merged.dimOpacity = 0.6;
@@ -8753,6 +8920,8 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			includeAiPrompt: rawExport.includeAiPrompt !== false,
 		};
 		merged.aiPromptTemplate = typeof raw.aiPromptTemplate === 'string' ? raw.aiPromptTemplate : '';
+		merged.topbarChips =
+			raw.topbarChips && typeof raw.topbarChips === 'object' ? Object.assign({}, raw.topbarChips) : {};
 		const rawTools = raw.topbarTools && typeof raw.topbarTools === 'object' ? raw.topbarTools : {};
 		merged.topbarTools = {};
 		for (const t of NR_TOPBAR_TOOLS) {
@@ -8824,13 +8993,28 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		return this.issueStatusId();
 	}
 
-	/** 当状态被删除或改勾选「计入完成」后，自动把失效的 autoNoteStatusId 迁回可用非完成态或关闭 */
+	/** 写行内批注时自动赋予所属段落的状态 id；未开启则返回 null */
+	autoInlineCommentStatusId() {
+		const list = this.settings.statuses || [];
+		const cur = this.settings.autoInlineCommentStatusId;
+		if (typeof cur !== 'string' || !cur) return null;
+		return list.some((s) => s.id === cur && !s.countsAsDone) ? cur : null;
+	}
+
+	/** 当状态被删除或改勾选「计入完成」后，自动把失效的 autoNoteStatusId / autoInlineCommentStatusId 迁回可用非完成态或关闭 */
 	reconcileAutoNoteStatus() {
 		const list = this.settings.statuses || [];
 		const cur = this.settings.autoNoteStatusId;
-		if (typeof cur !== 'string' || !cur) return;
-		if (!list.some((s) => s.id === cur && !s.countsAsDone)) {
+		if (typeof cur === 'string' && cur && !list.some((s) => s.id === cur && !s.countsAsDone)) {
 			this.settings.autoNoteStatusId = this.issueStatusId() || '';
+		}
+		const curInline = this.settings.autoInlineCommentStatusId;
+		if (
+			typeof curInline === 'string' &&
+			curInline &&
+			!list.some((s) => s.id === curInline && !s.countsAsDone)
+		) {
+			this.settings.autoInlineCommentStatusId = '';
 		}
 	}
 
@@ -9109,6 +9293,10 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 				/* loadInto 内部已兜底 */
 			}
 		}
+		const after = cm.state.field(nrStateField, false);
+		if (after && after.nodesStale) {
+			cm.dispatch({ effects: nrEffectPatch.of({ refreshNodes: true }) });
+		}
 		return true;
 	}
 
@@ -9301,7 +9489,6 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			}
 		} else if (existing) {
 			existing.statusId = target;
-			existing.resolved = false;
 			existing.updatedAt = Date.now();
 		} else {
 			const node = value.nodes[nodeIndex];
@@ -9351,7 +9538,6 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 				}
 			} else if (existing) {
 				existing.statusId = statusId;
-				existing.resolved = false;
 				existing.updatedAt = now;
 			} else {
 				const created = this.makeBlockMark(value.nodes[i], statusId);
@@ -9387,19 +9573,22 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 				if (at >= 0) marks.splice(at, 1);
 			}
 		} else if (existing) {
+			const hadNote = !!(existing.note && String(existing.note).trim());
 			existing.note = trimmed;
-			existing.resolved = false;
 			existing.updatedAt = Date.now();
-			const targetId = this.autoNoteStatusId();
-			if (targetId && existing._nodeIndex >= 0) {
-				const eff = value.effective[existing._nodeIndex];
-				// 当前已是任意非完成态（用户自定义的「待定 / 核对 / 存疑」…）就不再覆盖
-				const alreadyActionable = !!(
-					eff &&
-					eff.statusId &&
-					!nrIsDoneStatus(value.statuses, eff.statusId)
-				);
-				if (!alreadyActionable) existing.statusId = targetId;
+			// 仅在「从无到有新增备注」时重置未解决并触发自动标态；改已有备注措辞保持原 resolved 与段落状态
+			if (!hadNote) {
+				existing.resolved = false;
+				const targetId = this.autoNoteStatusId();
+				if (targetId && existing._nodeIndex >= 0) {
+					const eff = value.effective[existing._nodeIndex];
+					const alreadyActionable = !!(
+						eff &&
+						eff.statusId &&
+						!nrIsDoneStatus(value.statuses, eff.statusId)
+					);
+					if (!alreadyActionable) existing.statusId = targetId;
+				}
 			}
 		} else {
 			if (nodeIndex < 0 || nodeIndex >= value.nodes.length) return;
@@ -9455,7 +9644,7 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			rect,
 			title: nrT('popover.blockNoteTitle'),
 			excerpt: node
-				? nrTruncate(node.rawHeadLine.trim(), 140)
+				? nrTruncate(nrStripMarkdown(node.rawHeadLine) || node.rawHeadLine.trim(), 140)
 				: mark
 				? nrTruncate(mark.fingerprint || '', 140)
 				: '',
@@ -9464,8 +9653,42 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			allowResolve: !!(mark && mark.note),
 			allowDelete: !!(mark && mark.note),
 			onSubmit: guard((text) => this.setBlockNote(view, idx, text, mark ? mark.id : null)),
-			onResolve: guard(() => this.toggleBlockActionResolved(view, idx)),
-			onDelete: guard(() => this.setBlockNote(view, idx, '', mark ? mark.id : null)),
+			onResolve: guard(() => this.toggleBlockNoteResolved(view, idx, mark ? mark.id : null)),
+			onDelete: guard(() => {
+				if (!mark || !mark.note) return;
+				const prevMark = nrCloneMark(mark);
+				const prevNote = mark.note;
+				const prevResolved = mark.resolved === true;
+				this.setBlockNote(view, idx, '', mark.id);
+				nrShowActionNotice(
+					nrT('notice.noteDeleted'),
+					nrT('notice.undoBtn'),
+					async () => {
+						if (!view.file || view.file.path !== expectedPath) return;
+						if (!(await this.ensureReady(view))) return;
+						const cm = view.editor && view.editor.cm;
+						if (!cm) return;
+						const cur = cm.state.field(nrStateField);
+						const marks = cur.marks.map(nrCloneMark);
+						const existing = marks.find(
+							(m) => m.id === prevMark.id || (idx >= 0 && m._nodeIndex === idx)
+						);
+						if (existing) {
+							existing.note = prevNote;
+							existing.resolved = prevResolved;
+							existing.updatedAt = Date.now();
+						} else {
+							prevMark.note = prevNote;
+							prevMark.resolved = prevResolved;
+							prevMark.updatedAt = Date.now();
+							marks.push(prevMark);
+						}
+						this.dispatchMarks(view, marks);
+						new Notice(nrT('notice.noteRestored'), 2500);
+					},
+					8000
+				);
+			}),
 		});
 	}
 
@@ -9506,16 +9729,45 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		};
 	}
 
-	dispatchInline(view, inlineMarks) {
+	dispatchInline(view, inlineMarks, extra) {
 		view = this.resolveMarkdownView(view);
 		if (!view) return;
 		const cm = view.editor.cm;
 		const value = cm.state.field(nrStateField, false);
-		const patch = { inlineMarks, statuses: this.settings.statuses };
+		const patch = Object.assign({ inlineMarks, statuses: this.settings.statuses }, extra || {});
 		if (value && !value.enabled) patch.enabled = true;
 		cm.dispatch({ effects: nrEffectPatch.of(patch) });
 		this.persistView(view);
 		this.refreshView(view);
+	}
+
+	/** 写入非空行内批注时，按设置计算所属段落的新 marks（已有未完成态则不动） */
+	applyAutoStatusForInline(value, fromPos, toPos, targetId) {
+		if (!targetId || !value || !value.nodes || !value.nodes.length) return null;
+		const start = typeof fromPos === 'number' ? fromPos : -1;
+		const end = typeof toPos === 'number' && toPos >= start ? toPos : start;
+		if (start < 0) return null;
+		let nodeIdx = -1;
+		for (let i = 0; i < value.nodes.length; i++) {
+			const n = value.nodes[i];
+			if (n.to < start) continue;
+			if (n.from > end) break;
+			if (end > start && n.to === start) continue;
+			nodeIdx = i;
+			break;
+		}
+		if (nodeIdx < 0) return null;
+		const eff = value.effective && value.effective[nodeIdx];
+		if (eff && eff.statusId && !nrIsDoneStatus(value.statuses, eff.statusId)) return null;
+		const marks = value.marks.map(nrCloneMark);
+		const existing = marks.find((m) => m._nodeIndex === nodeIdx);
+		if (existing) {
+			existing.statusId = targetId;
+			existing.updatedAt = Date.now();
+		} else {
+			marks.push(this.makeBlockMark(value.nodes[nodeIdx], targetId));
+		}
+		return marks;
 	}
 
 	/**
@@ -9642,6 +9894,23 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 	 * - 撤回未解决：resolved=false，且 done → issue 状态
 	 * 一次 dispatch 完成，避免 setBlockStatus + setBlockResolved 互相覆盖。
 	 */
+	/** 仅切换段落备注本身的「已解决 / 未解决」状态，不改动段落审阅状态 */
+	async toggleBlockNoteResolved(viewOrCm, nodeIndex, markId) {
+		const view = this.resolveMarkdownView(viewOrCm);
+		if (!view) return;
+		if (!(await this.ensureReady(view))) return;
+		const cm = view.editor.cm;
+		const value = cm.state.field(nrStateField);
+		const marks = value.marks.map(nrCloneMark);
+		const mark = markId
+			? marks.find((m) => m.id === markId)
+			: marks.find((m) => m._nodeIndex === nodeIndex);
+		if (!mark || !String(mark.note || '').trim()) return;
+		mark.resolved = !mark.resolved;
+		mark.updatedAt = Date.now();
+		this.dispatchMarks(view, marks);
+	}
+
 	async toggleBlockActionResolved(viewOrCm, nodeIndex) {
 		const view = this.resolveMarkdownView(viewOrCm);
 		if (!view) return;
@@ -9656,12 +9925,18 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		const marks = value.marks.map(nrCloneMark);
 		let mark = marks.find((m) => m._nodeIndex === nodeIndex);
 
+		const isResolved = nrIsBlockActionResolved(value, nodeIndex, mark);
 		if (!mark) {
 			// 继承态条目（如父标题标了有问题）：先落一条显式标记再切
-			mark = this.makeBlockMark(node, doneId);
-			mark.resolved = true;
+			if (isResolved) {
+				mark = this.makeBlockMark(node, issueId);
+				mark.resolved = false;
+			} else {
+				mark = this.makeBlockMark(node, doneId);
+				mark.resolved = true;
+			}
 			marks.push(mark);
-		} else if (mark.resolved) {
+		} else if (isResolved) {
 			mark.resolved = false;
 			if (nrIsDoneStatus(value.statuses, mark.statusId) && issueId) mark.statusId = issueId;
 			else if (!mark.statusId && issueId) mark.statusId = issueId;
@@ -9711,12 +9986,17 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 				if (to <= from) return;
 				const inline = current.inlineMarks.map(nrCloneMark);
 				const existing = inline.find((m) => m._from === from && m._to === to);
+				let addedNewComment = false;
 				if (existing) {
 					const hadComment = !!(existing.comment && String(existing.comment).trim());
 					existing.comment = text;
-					if (!hadComment) existing.resolved = false;
+					if (!hadComment) {
+						existing.resolved = false;
+						addedNewComment = true;
+					}
 					existing.updatedAt = Date.now();
 				} else {
+					addedNewComment = true;
 					inline.push(
 						this.makeInlineMark(
 							state,
@@ -9729,7 +10009,10 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 						)
 					);
 				}
-				this.dispatchInline(view, inline);
+				const nextMarks = addedNewComment
+					? this.applyAutoStatusForInline(current, from, to, this.autoInlineCommentStatusId())
+					: null;
+				this.dispatchInline(view, inline, nextMarks ? { marks: nextMarks } : null);
 			},
 		});
 	}
@@ -9757,7 +10040,28 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			allowDelete: true,
 			onSubmit: guard((text) => this.setInlineComment(view, markId, text)),
 			onResolve: guard(() => this.toggleInlineResolved(view, markId)),
-			onDelete: guard(() => this.deleteInline(view, markId)),
+			onDelete: guard(() => {
+				const prevMark = nrCloneMark(mark);
+				this.deleteInline(view, markId);
+				nrShowActionNotice(
+					nrT('notice.inlineDeleted'),
+					nrT('notice.undoBtn'),
+					async () => {
+						if (!view.file || view.file.path !== expectedPath) return;
+						if (!(await this.ensureReady(view))) return;
+						const cm = view.editor && view.editor.cm;
+						if (!cm) return;
+						const cur = cm.state.field(nrStateField);
+						const inline = cur.inlineMarks.map(nrCloneMark);
+						if (!inline.some((m) => m.id === prevMark.id)) {
+							inline.push(prevMark);
+							this.dispatchInline(view, inline);
+						}
+						new Notice(nrT('notice.inlineRestored'), 2500);
+					},
+					8000
+				);
+			}),
 		});
 	}
 
@@ -9779,10 +10083,14 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			this.dispatchInline(view, inline);
 			return;
 		}
-		// 仅改措辞 → 保留原「已解决 / 未解决」状态；从无到有新增批注 → 重新打开
+		// 仅改措辞 → 保留原「已解决 / 未解决」状态；从无到有新增批注 → 重新打开并按需自动标记所属段落
 		if (!hadComment) mark.resolved = false;
 		mark.updatedAt = Date.now();
-		this.dispatchInline(view, inline);
+		const nextMarks =
+			!hadComment && mark.comment && !mark.isOrphaned && typeof mark._from === 'number'
+				? this.applyAutoStatusForInline(value, mark._from, mark._to, this.autoInlineCommentStatusId())
+				: null;
+		this.dispatchInline(view, inline, nextMarks ? { marks: nextMarks } : null);
 	}
 
 	async toggleInlineResolved(view, markId) {
@@ -9812,7 +10120,7 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 	/* ------------------------------------------------------------ 抽屉动作 */
 
 	/** 抽屉卡片 / 弹窗共用：已解决 ↔ 未解决 双向切换 */
-	resolveItem(view, kind, id) {
+	resolveItem(view, kind, id, opts) {
 		view = this.resolveMarkdownView(view);
 		if (!view) return;
 		const value = nrViewState(view);
@@ -9828,6 +10136,10 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			if (mark) nodeIndex = mark._nodeIndex;
 		}
 		if (nodeIndex < 0) return;
+		if (opts && opts.noteOnly) {
+			this.toggleBlockNoteResolved(view, nodeIndex, id && id.indexOf('node_') !== 0 ? id : null);
+			return;
+		}
 		this.toggleBlockActionResolved(view, nodeIndex);
 	}
 
@@ -9841,12 +10153,17 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		const value = nrViewState(view);
 		if (!value) return;
 		let nodeIndex = -1;
+		let mark = null;
 		if (id && id.indexOf('node_') === 0) nodeIndex = parseInt(id.slice(5), 10);
 		else {
-			const mark = value.marks.find((m) => m.id === id);
+			mark = value.marks.find((m) => m.id === id) || null;
 			if (mark) nodeIndex = mark._nodeIndex;
 		}
 		if (nodeIndex < 0) {
+			if (mark && String(mark.note || '').trim()) {
+				this.openBlockNote(view, -1, anchorEl, mark.id);
+				return;
+			}
 			new Notice(nrT('notice.blockUnlocated'));
 			return;
 		}
@@ -9979,6 +10296,11 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		const targets = [];
 
 		if (kind === 'inline') {
+			for (const mark of value.marks) {
+				if (mark._nodeIndex < 0 || !String(mark.note || '').trim() || mark.resolved) continue;
+				const node = value.nodes[mark._nodeIndex];
+				if (node) targets.push({ from: node.from, to: node.to });
+			}
 			for (const mark of value.inlineMarks) {
 				if (!nrInlineIsPending(mark) || mark.isOrphaned || typeof mark._from !== 'number') continue;
 				targets.push({ from: mark._from, to: mark._to });
@@ -10247,7 +10569,6 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			const existing = marks.find((m) => m._nodeIndex === idx);
 			if (existing) {
 				existing.statusId = target;
-				existing.resolved = false;
 				existing.updatedAt = Date.now();
 			} else {
 				marks.push(this.makeBlockMark(value.nodes[idx], target));
@@ -10357,7 +10678,6 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			const existing = marks.find((m) => m._nodeIndex === idx);
 			if (existing) {
 				existing.statusId = target;
-				existing.resolved = false;
 				existing.updatedAt = t;
 			} else {
 				marks.push(this.makeBlockMark(value.nodes[idx], target));

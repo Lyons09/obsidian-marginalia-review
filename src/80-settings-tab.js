@@ -19,11 +19,6 @@ class NrSettingsTab extends PluginSettingTab {
 		containerEl.addClass('nr-settings');
 		const doc = containerEl.ownerDocument || document;
 
-		containerEl.createEl('p', {
-			cls: 'nr-settings-desc',
-			text: nrT('settings.intro'),
-		});
-
 		// 1. 常规与状态类别
 		new Setting(containerEl).setName(nrT('settings.headingGeneral')).setHeading();
 
@@ -52,6 +47,16 @@ class NrSettingsTab extends PluginSettingTab {
 
 		// 2. 顶栏与面板
 		new Setting(containerEl).setName(nrT('settings.headingToolbar')).setHeading();
+
+		new Setting(containerEl)
+			.setName(nrT('settings.topbarChipsName'))
+			.setDesc(nrT('settings.topbarChipsDesc'));
+
+		if (!this.plugin.settings.topbarChips || typeof this.plugin.settings.topbarChips !== 'object') {
+			this.plugin.settings.topbarChips = {};
+		}
+		this._topbarChipsGrid = containerEl.createDiv({ cls: 'nr-settings-tools-grid' });
+		this.renderTopbarChipsGrid();
 
 		new Setting(containerEl)
 			.setName(nrT('settings.topbarToolsName'))
@@ -184,6 +189,19 @@ class NrSettingsTab extends PluginSettingTab {
 				});
 			});
 
+		this._autoInlineDropdown = null;
+		new Setting(containerEl)
+			.setName(nrT('settings.autoInlineStatusName'))
+			.setDesc(nrT('settings.autoInlineStatusDesc'))
+			.addDropdown((dropdown) => {
+				this._autoInlineDropdown = dropdown;
+				this.populateAutoInlineDropdown();
+				dropdown.onChange(async (value) => {
+					this.plugin.settings.autoInlineCommentStatusId = value || '';
+					await this.plugin.saveSettings();
+				});
+			});
+
 		new Setting(containerEl)
 			.setName(nrT('settings.dimOpacityName'))
 			.setDesc(nrT('settings.dimOpacityDesc'))
@@ -304,7 +322,11 @@ class NrSettingsTab extends PluginSettingTab {
 		const promptArea = promptWrap.createEl('textarea', { cls: 'nr-settings-textarea' });
 		promptArea.rows = 4;
 		promptArea.spellcheck = false;
-		promptArea.setAttribute('aria-label', nrT('settings.aiPromptName'));
+		if (promptSetting && promptSetting.nameEl) {
+			const promptLabelId = nrUid('nr_ai_prompt_label');
+			promptSetting.nameEl.id = promptLabelId;
+			promptArea.setAttribute('aria-labelledby', promptLabelId);
+		}
 		const defaultPrompt = nrT('export.aiIntro');
 		promptArea.value =
 			typeof this.plugin.settings.aiPromptTemplate === 'string' && this.plugin.settings.aiPromptTemplate.trim()
@@ -403,9 +425,52 @@ class NrSettingsTab extends PluginSettingTab {
 		}
 	}
 
-	/** 填充「写段落备注时自动标记为」下拉框（不自动标记 + 所有非完成态） */
-	populateAutoNoteDropdown() {
-		const dropdown = this._autoNoteDropdown;
+	/** 渲染「顶栏进度与计数项」勾选网格（动态跟随自定义状态） */
+	renderTopbarChipsGrid() {
+		const grid = this._topbarChipsGrid;
+		if (!grid) return;
+		grid.textContent = '';
+		if (!this.plugin.settings.topbarChips || typeof this.plugin.settings.topbarChips !== 'object') {
+			this.plugin.settings.topbarChips = {};
+		}
+		const items = [
+			{ key: 'progress', icon: 'check-circle-2', label: nrT('settings.chipProgress'), color: null },
+			{ key: 'unmarked', icon: 'circle-dashed', label: nrT('topbar.unmarked'), color: null },
+		];
+		for (const s of this.plugin.settings.statuses || []) {
+			if (s.countsAsDone) continue;
+			items.push({ key: s.id, icon: null, label: s.label, color: s.color });
+		}
+		items.push({ key: 'comments', icon: 'message-square', label: nrT('topbar.comments'), color: null });
+
+		for (const item of items) {
+			const enabled = this.plugin.settings.topbarChips[item.key] !== false;
+			const chip = grid.createEl('label', {
+				cls: `nr-settings-tool-chip${enabled ? ' is-checked' : ''}`,
+			});
+			const input = chip.createEl('input', { type: 'checkbox' });
+			input.checked = enabled;
+			if (item.color) {
+				const ico = chip.createSpan({ cls: 'nr-settings-tool-ico' });
+				ico.setAttribute('aria-hidden', 'true');
+				const dot = ico.createSpan({ cls: 'nr-chip-dot' });
+				dot.style.setProperty('--nr-chip-color', item.color);
+			} else {
+				const ico = chip.createSpan({ cls: 'nr-settings-tool-ico' });
+				nrMountIcon(ico, item.icon, '');
+			}
+			chip.createSpan({ cls: 'nr-settings-tool-label', text: item.label });
+			input.addEventListener('change', async () => {
+				this.plugin.settings.topbarChips[item.key] = input.checked;
+				chip.classList.toggle('is-checked', input.checked);
+				await this.plugin.saveSettings();
+				this.plugin.refreshAllViews();
+			});
+		}
+	}
+
+	/** 填充「不自动标记 + 所有非完成态」下拉框 */
+	populateStatusDropdown(dropdown, currentId) {
 		if (!dropdown) return;
 		const selectEl = dropdown.selectEl;
 		if (selectEl) {
@@ -417,13 +482,27 @@ class NrSettingsTab extends PluginSettingTab {
 			if (s.countsAsDone) continue;
 			dropdown.addOption(s.id, s.label);
 		}
-		const cur = this.plugin.autoNoteStatusId() || '';
-		dropdown.setValue(cur);
+		dropdown.setValue(currentId || '');
+	}
+
+	/** 填充「写段落备注时自动标记为」下拉框 */
+	populateAutoNoteDropdown() {
+		this.populateStatusDropdown(this._autoNoteDropdown, this.plugin.autoNoteStatusId() || '');
+	}
+
+	/** 填充「写行内批注时自动标记所属段落为」下拉框 */
+	populateAutoInlineDropdown() {
+		this.populateStatusDropdown(
+			this._autoInlineDropdown,
+			this.plugin.autoInlineCommentStatusId() || ''
+		);
 	}
 
 	/** 状态改名或切换「计入进度」后，原地同步页面下方的依赖文案与下拉选项 */
 	refreshDependentSettings() {
 		this.populateAutoNoteDropdown();
+		this.populateAutoInlineDropdown();
+		this.renderTopbarChipsGrid();
 		if (this._cmdHint2El) {
 			const firstStatus = this.plugin.settings.statuses && this.plugin.settings.statuses[0];
 			const firstStatusLabel = firstStatus && firstStatus.label ? firstStatus.label : nrT('status.confirmed');
@@ -455,6 +534,7 @@ class NrSettingsTab extends PluginSettingTab {
 					? this.plugin.settings.exportOptions.includeStatusIds.slice()
 					: [];
 			const prevAutoNoteStatusId = this.plugin.settings.autoNoteStatusId;
+			const prevAutoInlineStatusId = this.plugin.settings.autoInlineCommentStatusId;
 			this.plugin.settings.statuses = nrDefaultStatusesForLocale(nrGetLocale());
 			if (this.plugin.settings.exportOptions && Array.isArray(this.plugin.settings.exportOptions.includeStatusIds)) {
 				const validIds = new Set(this.plugin.settings.statuses.map((s) => s.id));
@@ -471,6 +551,7 @@ class NrSettingsTab extends PluginSettingTab {
 				async () => {
 					this.plugin.settings.statuses = prev;
 					this.plugin.settings.autoNoteStatusId = prevAutoNoteStatusId;
+					this.plugin.settings.autoInlineCommentStatusId = prevAutoInlineStatusId;
 					if (this.plugin.settings.exportOptions && Array.isArray(this.plugin.settings.exportOptions.includeStatusIds)) {
 						this.plugin.settings.exportOptions.includeStatusIds = prevExportIds;
 					}
@@ -543,6 +624,7 @@ class NrSettingsTab extends PluginSettingTab {
 				ico.style.setProperty('--nr-color-fg', nrContrastTextColor(color.value));
 				await this.plugin.saveSettings();
 				this.plugin.refreshAllViews();
+				this.renderTopbarChipsGrid();
 			});
 
 			const icon = row.createEl('input', { type: 'text', cls: 'nr-settings-input nr-settings-icon' });
@@ -612,7 +694,6 @@ class NrSettingsTab extends PluginSettingTab {
 			upBtn.className = 'nr-settings-move';
 			upBtn.type = 'button';
 			upBtn.disabled = index === 0;
-			upBtn.title = nrT('settings.moveUpAria');
 			upBtn.setAttribute('aria-label', nrT('settings.moveUpAria'));
 			nrMountIcon(upBtn, 'chevron-up', '↑');
 			upBtn.addEventListener('click', async () => {
@@ -630,7 +711,6 @@ class NrSettingsTab extends PluginSettingTab {
 			downBtn.className = 'nr-settings-move';
 			downBtn.type = 'button';
 			downBtn.disabled = index === statuses.length - 1;
-			downBtn.title = nrT('settings.moveDownAria');
 			downBtn.setAttribute('aria-label', nrT('settings.moveDownAria'));
 			nrMountIcon(downBtn, 'chevron-down', '↓');
 			downBtn.addEventListener('click', async () => {
@@ -646,7 +726,6 @@ class NrSettingsTab extends PluginSettingTab {
 
 			const del = row.createEl('button', { cls: 'nr-settings-del' });
 			del.type = 'button';
-			del.title = nrT('settings.deleteStatusAria');
 			del.setAttribute('aria-label', nrT('settings.deleteStatusAria'));
 			nrMountIcon(del, 'x', '×');
 			del.addEventListener('click', async () => {

@@ -147,7 +147,7 @@ function nrBindDismiss(doc, el, onDismiss) {
 	const onPointerDown = (ev) => {
 		if (disposed) return;
 		if (el.contains(ev.target)) return;
-		onDismiss();
+		onDismiss('outside');
 	};
 	const onKeyDown = (ev) => {
 		if (disposed) return;
@@ -155,7 +155,7 @@ function nrBindDismiss(doc, el, onDismiss) {
 		if (ev.key === 'Escape') {
 			ev.preventDefault();
 			ev.stopPropagation();
-			onDismiss();
+			onDismiss('escape');
 		}
 	};
 	doc.addEventListener('pointerdown', onPointerDown, true);

@@ -37,10 +37,10 @@ body {
 	--nr-hover: var(--background-modifier-hover);
 
 	/* 语义状态色（优先跟随 Obsidian 主题色，确保深浅主题下满足 WCAG AA 对比度） */
-	--nr-success: #047857;
-	--nr-success-strong: #065f46;
-	--nr-success-bg: rgba(16, 185, 129, 0.12);
-	--nr-success-border: rgba(16, 185, 129, 0.45);
+	--nr-success: #357a5c;
+	--nr-success-strong: #276047;
+	--nr-success-bg: rgba(77, 154, 120, 0.12);
+	--nr-success-border: rgba(77, 154, 120, 0.42);
 	--nr-warning: #b45309;
 	--nr-warning-accent: var(--color-orange, #f59e0b);
 	--nr-warning-bg: rgba(245, 158, 11, 0.14);
@@ -49,17 +49,17 @@ body {
 	--nr-danger-bg: rgba(239, 68, 68, 0.1);
 	--nr-danger-bg-hover: rgba(239, 68, 68, 0.18);
 	--nr-danger-border: rgba(239, 68, 68, 0.45);
-	--nr-focus-ring: 0 0 0 2px var(--background-primary), 0 0 0 4px var(--interactive-accent);
-	--nr-input-focus-shadow: 0 0 0 2px var(--background-primary), 0 0 0 3.5px var(--interactive-accent);
+	--nr-focus-ring: 0 0 0 2px var(--interactive-accent);
+	--nr-input-focus-shadow: 0 0 0 1px var(--interactive-accent);
 }
 
 body.theme-dark {
 	--nr-shadow-md: 0 4px 18px rgba(0, 0, 0, 0.42), 0 2px 6px rgba(0, 0, 0, 0.3);
 	--nr-shadow-lg: 0 12px 38px rgba(0, 0, 0, 0.5), 0 4px 12px rgba(0, 0, 0, 0.34);
 
-	--nr-success: #34d399;
-	--nr-success-strong: #6ee7b7;
-	--nr-success-bg: rgba(16, 185, 129, 0.16);
+	--nr-success: #6db896;
+	--nr-success-strong: #8ecbb0;
+	--nr-success-bg: rgba(77, 154, 120, 0.16);
 	--nr-warning: #fbbf24;
 	--nr-danger: #f87171;
 	--nr-danger-bg: rgba(248, 113, 113, 0.14);
@@ -86,6 +86,7 @@ body.theme-dark {
 .nr-drawer button.nr-btn,
 .nr-drawer button.nr-drawer-close,
 .nr-drawer button.nr-drawer-tab,
+.nr-drawer button.nr-drawer-subfilter,
 .nr-drawer button.nr-card-btn,
 .nr-inline-tip button.nr-tip-btn,
 .nr-settings button.nr-settings-del,
@@ -141,32 +142,29 @@ body.theme-dark {
 .nr-settings button:focus-visible,
 .notice button.nr-notice-undo:focus-visible,
 .nr-card:focus-visible,
-.nr-card-main:focus-visible,
 .nr-dot:focus-visible,
 .nr-inline-badge:focus-visible,
 .nr-note-chip:focus-visible,
-.nr-memo-preview:focus-visible,
 .nr-memo-preview input[type='checkbox']:focus-visible,
-.nr-memo-card:focus-visible,
 .nr-export-check input:focus-visible,
 .nr-settings-done input:focus-visible,
 .nr-settings-tool-chip input:focus-visible,
 .nr-settings-sizes-summary:focus-visible,
-.nr-settings-input:focus-visible,
 .nr-settings-color:focus-visible {
 	outline: none;
 	box-shadow: var(--nr-focus-ring);
 }
 
 /* 统一轻按反馈 */
-.nr-topbar button.nr-chip:active,
-.nr-topbar button.nr-tool:active,
-.nr-capsule button.nr-cap-btn:active,
-.nr-sel-toolbar button.nr-sel-btn:active,
-.nr-drawer button.nr-card-btn:active,
-.nr-inline-tip button.nr-tip-btn:active,
-.nr-inline-bar button.nr-tip-btn:active,
-button.nr-btn:active {
+.nr-topbar button.nr-chip:active:not(:disabled),
+.nr-topbar button.nr-tool:active:not(:disabled),
+.nr-capsule button.nr-cap-btn:active:not(:disabled),
+.nr-sel-toolbar button.nr-sel-btn:active:not(:disabled),
+.nr-drawer button.nr-card-btn:active:not(:disabled),
+.nr-drawer button.nr-drawer-subfilter:active:not(:disabled),
+.nr-inline-tip button.nr-tip-btn:active:not(:disabled),
+.nr-inline-bar button.nr-tip-btn:active:not(:disabled),
+button.nr-btn:active:not(:disabled) {
 	transform: scale(0.96);
 }
 
@@ -433,7 +431,7 @@ button.nr-btn:active {
 	background-color: transparent;
 }
 
-.nr-topbar button.nr-tool:hover {
+.nr-topbar button.nr-tool:hover:not(:disabled) {
 	background-color: var(--nr-hover);
 	color: var(--text-normal);
 }
@@ -443,7 +441,7 @@ button.nr-btn:active {
 	color: var(--interactive-accent);
 }
 
-.nr-topbar button.nr-tool--danger:hover {
+.nr-topbar button.nr-tool--danger:hover:not(:disabled) {
 	color: var(--nr-danger);
 	background-color: var(--nr-danger-bg);
 }
@@ -1429,6 +1427,12 @@ body .nr-sel-toolbar button.nr-sel-color.is-active {
 	--checkbox-size: 14px;
 }
 
+.nr-memo-preview:focus-visible {
+	outline: none;
+	border-color: var(--interactive-accent);
+	box-shadow: var(--nr-input-focus-shadow);
+}
+
 .nr-memo-preview > *:first-child {
 	margin-top: 0;
 }
@@ -1629,28 +1633,12 @@ html body.nr-resizing-memo * {
 	box-shadow: var(--nr-input-focus-shadow);
 }
 
-.nr-popover-dirty {
-	margin-top: 6px;
-	padding: 5px 8px;
-	border-radius: var(--nr-radius-sm);
-	border: 1px solid var(--nr-warning-border);
-	background-color: var(--nr-warning-bg);
-	color: var(--nr-warning);
-	font-size: var(--nr-fs-xs);
-	line-height: 1.4;
-}
-
 .nr-popover-footer {
 	display: flex;
 	align-items: center;
+	justify-content: flex-end;
 	gap: 8px;
 	margin-top: 8px;
-}
-
-.nr-popover-hint {
-	flex: 1;
-	font-size: var(--nr-fs-xs);
-	color: var(--text-faint);
 }
 
 .nr-popover-actions {
@@ -1681,8 +1669,13 @@ button.nr-btn {
 	transition: background-color var(--nr-fast), border-color var(--nr-fast), color var(--nr-fast);
 }
 
-button.nr-btn:hover {
+button.nr-btn:hover:not(:disabled) {
 	background-color: var(--background-modifier-hover);
+}
+
+button.nr-btn:disabled {
+	opacity: 0.45;
+	cursor: default;
 }
 
 button.nr-btn.nr-btn--primary {
@@ -1691,13 +1684,24 @@ button.nr-btn.nr-btn--primary {
 	color: var(--text-on-accent);
 }
 
-button.nr-btn.nr-btn--primary:hover {
+button.nr-btn.nr-btn--primary:hover:not(:disabled) {
 	background-color: var(--interactive-accent-hover);
 	border-color: var(--interactive-accent-hover);
 }
 
 button.nr-btn.nr-btn--ghost {
 	background-color: transparent;
+}
+
+button.nr-btn.nr-btn--resolve {
+	border-color: var(--nr-success-border);
+	color: var(--nr-success);
+}
+
+button.nr-btn.nr-btn--resolve:hover:not(:disabled) {
+	background-color: var(--nr-success-bg);
+	border-color: var(--nr-success);
+	color: var(--nr-success-strong);
 }
 
 button.nr-btn.nr-btn--plain {
@@ -1712,7 +1716,7 @@ button.nr-btn.nr-btn--danger {
 	color: var(--nr-danger);
 }
 
-button.nr-btn.nr-btn--danger:hover {
+button.nr-btn.nr-btn--danger:hover:not(:disabled) {
 	background-color: var(--nr-danger-bg-hover);
 }
 
@@ -1862,6 +1866,41 @@ html body.nr-resizing-drawer * {
 	background-color: var(--background-secondary);
 	color: var(--text-normal);
 	font-weight: 600;
+}
+
+.nr-drawer-subfilters {
+	display: flex;
+	flex-wrap: wrap;
+	gap: 4px;
+	padding: 5px 10px 6px;
+	border-bottom: 1px solid var(--nr-border);
+}
+
+.nr-drawer button.nr-drawer-subfilter {
+	height: 22px;
+	padding: 0 7px;
+	border: 1px solid transparent;
+	border-radius: var(--nr-radius-full);
+	background-color: transparent;
+	color: var(--text-muted);
+	font-size: var(--nr-fs-xs);
+	font-variant-numeric: tabular-nums;
+	white-space: nowrap;
+	cursor: pointer;
+	box-shadow: none;
+	transition: background-color var(--nr-fast), color var(--nr-fast), border-color var(--nr-fast);
+}
+
+.nr-drawer button.nr-drawer-subfilter:hover {
+	background-color: var(--nr-hover);
+	color: var(--text-normal);
+}
+
+.nr-drawer button.nr-drawer-subfilter.is-active {
+	border-color: transparent;
+	background-color: var(--background-modifier-hover);
+	color: var(--text-normal);
+	font-weight: 500;
 }
 
 .nr-drawer-list {
@@ -2056,7 +2095,8 @@ html body.nr-resizing-drawer * {
 
 .nr-memo-card:focus-visible {
 	outline: none;
-	box-shadow: var(--nr-focus-ring);
+	border-color: var(--interactive-accent);
+	box-shadow: var(--nr-input-focus-shadow);
 }
 
 .nr-memo-card-head {
@@ -2178,6 +2218,15 @@ html body.nr-resizing-drawer * {
 	border-radius: var(--nr-radius-sm);
 }
 
+.nr-card-main:focus-visible {
+	outline: none;
+}
+
+.nr-card:has(.nr-card-main:focus-visible) {
+	border-color: var(--interactive-accent);
+	box-shadow: var(--nr-input-focus-shadow);
+}
+
 .nr-card-head {
 	display: flex;
 	align-items: baseline;
@@ -2235,6 +2284,12 @@ html body.nr-resizing-drawer * {
 	border-color: transparent;
 	background-color: var(--background-modifier-hover);
 	color: var(--text-muted);
+}
+
+.nr-badge--success {
+	border-color: transparent;
+	background-color: var(--nr-success-bg);
+	color: var(--nr-success);
 }
 
 .nr-badge--inline {
@@ -2343,18 +2398,23 @@ body.is-mobile .nr-card-actions {
 	height: 12px;
 }
 
-.nr-drawer button.nr-card-btn:hover {
+.nr-drawer button.nr-card-btn:hover:not(:disabled) {
 	background-color: var(--nr-hover);
 	color: var(--text-normal);
-	border-color: var(--interactive-accent);
 }
 
-.nr-drawer button.nr-card-btn.is-resolved {
+.nr-drawer button.nr-card-btn--resolve {
 	border-color: var(--nr-success-border);
 	color: var(--nr-success);
 }
 
-.nr-drawer button.nr-card-btn--danger:hover {
+.nr-drawer button.nr-card-btn--resolve:hover:not(:disabled) {
+	background-color: var(--nr-success-bg);
+	border-color: var(--nr-success);
+	color: var(--nr-success-strong);
+}
+
+.nr-drawer button.nr-card-btn--danger:hover:not(:disabled) {
 	border-color: var(--nr-danger-border);
 	color: var(--nr-danger);
 	background-color: var(--nr-danger-bg);
@@ -2559,6 +2619,12 @@ body.is-mobile .nr-card-actions {
 	font-size: var(--nr-fs-md);
 }
 
+.nr-settings-input:focus {
+	outline: none;
+	border-color: var(--interactive-accent);
+	box-shadow: var(--nr-input-focus-shadow);
+}
+
 .nr-settings-icon {
 	flex: 0 0 110px;
 	font-family: var(--font-monospace);
@@ -2729,6 +2795,8 @@ body.is-mobile .nr-card-actions {
 .nr-settings-tool-ico {
 	display: inline-flex;
 	align-items: center;
+	justify-content: center;
+	width: 14px;
 	flex-shrink: 0;
 }
 
@@ -2863,6 +2931,15 @@ body.is-mobile .nr-card-actions {
 		min-height: 40px;
 	}
 
+	.nr-drawer-subfilters {
+		gap: 6px;
+	}
+
+	.nr-drawer button.nr-drawer-subfilter {
+		min-height: 36px;
+		padding: 0 10px;
+	}
+
 	.nr-drawer button.nr-export-caret {
 		flex: 0 0 40px;
 		width: 40px;
@@ -2923,6 +3000,16 @@ body.is-mobile .nr-topbar {
 	min-height: 44px;
 }
 
+.workspace-leaf-content[data-type='markdown'] > .view-content.nr-shell-on.nr-topbar-empty,
+body.is-mobile .view-content.nr-shell-on.nr-topbar-empty,
+.view-content.nr-shell-on.nr-topbar-empty {
+	--nr-topbar-height: 0px;
+}
+
+.view-content.nr-shell-on.nr-topbar-empty > .nr-topbar {
+	display: none;
+}
+
 body.is-mobile .view-content.nr-shell-on.nr-drawer-overlay > .nr-drawer {
 	padding-right: env(safe-area-inset-right, 0px);
 }
@@ -2973,6 +3060,15 @@ body.is-mobile .nr-settings-tool-chip {
 
 body.is-mobile .nr-drawer button.nr-drawer-tab {
 	min-height: 40px;
+}
+
+body.is-mobile .nr-drawer-subfilters {
+	gap: 6px;
+}
+
+body.is-mobile .nr-drawer button.nr-drawer-subfilter {
+	min-height: 36px;
+	padding: 0 10px;
 }
 
 body.is-mobile .nr-sel-colors {
@@ -3033,6 +3129,7 @@ body.is-mobile .nr-settings-color {
 	body .nr-popover button.nr-popover-x,
 	body .nr-drawer button.nr-drawer-close,
 	body .nr-drawer button.nr-drawer-tab,
+	body .nr-drawer button.nr-drawer-subfilter,
 	body .nr-drawer button.nr-card-btn,
 	body .nr-note-chip,
 	body .nr-memo-card,
@@ -3052,6 +3149,7 @@ body.is-mobile .nr-settings-color {
 	body .nr-capsule button.nr-cap-btn:active,
 	body .nr-sel-toolbar button.nr-sel-btn:active,
 	body .nr-drawer button.nr-card-btn:active,
+	body .nr-drawer button.nr-drawer-subfilter:active,
 	body .nr-inline-tip button.nr-tip-btn:active,
 	body .nr-inline-bar button.nr-tip-btn:active,
 	body button.nr-btn:active {

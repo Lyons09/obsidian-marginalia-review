@@ -107,9 +107,10 @@ function nrApplyPatch(value, patch, state) {
 		(patch.singleLineParagraphs === true) !== !!value.singleLineParagraphs;
 	if (splitChanged) next.singleLineParagraphs = patch.singleLineParagraphs === true;
 
-	// 关闭期间跳过了全量解析：一旦要显示、落标或切换段落切分方式，先用最新文档重建段落树
+	// 关闭期间跳过了全量解析：一旦要显示、落标、强制刷新或切换段落切分方式，先用最新文档重建段落树
 	const wantsData =
 		patch.enabled === true ||
+		patch.refreshNodes === true ||
 		(patch.marks && patch.marks.length > 0) ||
 		(patch.inlineMarks && patch.inlineMarks.length > 0);
 	let reparsedText = null;

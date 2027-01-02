@@ -182,6 +182,8 @@ const smokeExports = `
 	nrComputeEffective,
 	nrBuildExplicitMap,
 	nrIsSubstantiveBlock,
+	nrIsBlockActionResolved,
+	nrBlockIndexAtCursor,
 	nrFinalize,
 	nrBuildGutterMap,
 	nrBuildDecorations,
@@ -2357,7 +2359,7 @@ async function runPluginTests() {
 		assertEq(h.cm.state.field(S.nrStateField).enabled, false, '阅读视图不应开启审阅');
 	});
 
-	check('nrOpenCommentPopover 支持 role=dialog 与未保存修改保护', () => {
+	check('nrOpenCommentPopover 支持 role=dialog、关闭自动保存与安全清空保护', () => {
 		const makeNode = (tag) => {
 			const el = makeFakeEl(doc);
 			el.tagName = String(tag || 'div').toUpperCase();
@@ -2390,44 +2392,89 @@ async function runPluginTests() {
 		doc.defaultView = { innerWidth: 1024, innerHeight: 768, setTimeout: (fn) => { fn(); return 1; } };
 
 		const anchor = makeNode('span');
+		let submitted = [];
+		let deleted = 0;
 		let closedCount = 0;
-		const pop = S.nrOpenCommentPopover({
+
+		// 1. 新建备注：输入后点外部立即自动保存并关闭，无 allowResolve 时不渲染 footer
+		const pop1 = S.nrOpenCommentPopover({
 			anchorEl: anchor,
 			doc,
 			win: doc.defaultView,
 			title: 'Test',
 			initialText: '',
-			onSubmit() {},
-			onClose() {
-				closedCount += 1;
-			},
+			onSubmit(t) { submitted.push(t); },
+			onClose() { closedCount += 1; },
 		});
-		assertEq(pop.el.getAttribute('role'), 'dialog');
-		assertEq(pop.el.getAttribute('aria-modal'), 'true');
-		assert(pop.el.getAttribute('aria-labelledby'), '应关联标题 id');
+		assertEq(pop1.el.getAttribute('role'), 'dialog');
+		assertEq(pop1.el.getAttribute('aria-modal'), 'true');
+		assert(pop1.el.getAttribute('aria-labelledby'), '应关联标题 id');
+		assert(!pop1.el.children.some((c) => c.className === 'nr-popover-footer'), '无 allowResolve 时不应渲染 footer');
+		const area1 = pop1.el.children.find((c) => c.tagName === 'TEXTAREA');
+		area1.value = 'draft comment';
+		for (const fn of (doc.listeners.pointerdown || []).slice()) fn({ target: doc.body });
+		assertEq(closedCount, 1, '点外部应直接关闭');
+		assertEq(submitted, ['draft comment'], '点外部应自动保存新内容');
 
-		const area = pop.el.children.find((c) => c.tagName === 'TEXTAREA');
-		area.value = 'draft comment';
-		area.fire('input');
+		// 2. 已有备注：误清空后点外部不静默删除原记录
+		submitted = [];
+		const pop2 = S.nrOpenCommentPopover({
+			anchorEl: anchor,
+			doc,
+			win: doc.defaultView,
+			title: 'Test',
+			initialText: 'existing',
+			allowDelete: true,
+			onSubmit(t) { submitted.push(t); },
+			onDelete() { deleted += 1; },
+		});
+		const area2 = pop2.el.children.find((c) => c.tagName === 'TEXTAREA');
+		area2.value = '   ';
+		for (const fn of (doc.listeners.pointerdown || []).slice()) fn({ target: doc.body });
+		assertEq(submitted.length, 0, '误清空已有备注后点外部不应静默提交空串');
+		assertEq(deleted, 0, '误清空已有备注后点外部不应触发删除');
 
-		// 第一次点右上角 × 应触发未保存修改保护而不直接关闭
-		const head = pop.el.children.find((c) => c.className === 'nr-popover-head');
-		const closeX = head.children.find((c) => c.className === 'nr-popover-x');
-		closeX.fire('click', { preventDefault() {}, stopPropagation() {} });
-		assertEq(closedCount, 0, '未保存修改时点击 × 不应直接关闭');
+		// 3. 点击顶栏垃圾桶图标：仅触发 onDelete，不触发 onSubmit
+		submitted = [];
+		deleted = 0;
+		const pop3 = S.nrOpenCommentPopover({
+			anchorEl: anchor,
+			doc,
+			win: doc.defaultView,
+			title: 'Test',
+			initialText: 'to delete',
+			allowDelete: true,
+			onSubmit(t) { submitted.push(t); },
+			onDelete() { deleted += 1; },
+		});
+		const head3 = pop3.el.children.find((c) => c.className === 'nr-popover-head');
+		const headActs3 = head3.children.find((c) => c.className === 'nr-popover-head-actions');
+		const delBtn3 = headActs3.children.find((c) => String(c.className).includes('nr-popover-x--danger'));
+		assert(delBtn3, 'allowDelete 时标题栏应包含垃圾桶删除按钮');
+		delBtn3.fire('click', { preventDefault() {}, stopPropagation() {} });
+		assertEq(deleted, 1, '点击垃圾桶应触发 onDelete');
+		assertEq(submitted.length, 0, '点击垃圾桶不应触发 onSubmit');
 
-		// 再次输入重置确认态后，第一次外部点击同样应拦截
-		area.value = 'draft comment 2';
-		area.fire('input');
-		const pDown = doc.listeners.pointerdown[0];
-		pDown({ target: doc.body });
-		assertEq(closedCount, 0, '未保存修改时第一次外部点击不应关闭');
-		assertEq(pop.el.isConnected !== false, true);
-
-		// 再次 Escape 允许放弃并关闭
-		const kDown = doc.listeners.keydown[0];
-		kDown({ key: 'Escape', isComposing: false, keyCode: 27, preventDefault() {}, stopPropagation() {} });
-		assertEq(closedCount, 1, '二次确认 Escape 应关闭浮窗');
+		// 4. allowResolve 时 footer 仅渲染解决按钮；编辑后点解决先保存再触发 onResolve
+		const order = [];
+		const pop4 = S.nrOpenCommentPopover({
+			anchorEl: anchor,
+			doc,
+			win: doc.defaultView,
+			title: 'Test',
+			initialText: 'old',
+			allowResolve: true,
+			onSubmit(t) { order.push(`submit:${t}`); },
+			onResolve() { order.push('resolve'); },
+		});
+		const footer4 = pop4.el.children.find((c) => c.className === 'nr-popover-footer');
+		const actions4 = footer4.children.find((c) => c.className === 'nr-popover-actions');
+		assertEq(actions4.children.length, 1, 'footer 应仅保留「标为已解决」按钮');
+		const area4 = pop4.el.children.find((c) => c.tagName === 'TEXTAREA');
+		area4.value = 'edited';
+		actions4.children[0].fire('click', { preventDefault() {}, stopPropagation() {} });
+		// Promise.resolve().then runs in microtask; verify submit ran synchronously first
+		assertEq(order[0], 'submit:edited', '点解决前应先保存新编辑内容');
 		S.nrCloseActivePopover();
 	});
 
@@ -3821,10 +3868,11 @@ async function runPluginTests() {
 		assert(cardMain && cardMain.getAttribute('role') === 'button', '卡片主区应承担 role=button');
 		assert(cardActions && cardActions.children.length > 0, '卡片操作按钮应作为主区的平级兄弟存在');
 
-		// 3) 批注弹窗与备忘弹窗 textarea 具备 aria-label；备忘在 custom 位置显示复位按钮且点击后隐藏
+		// 3) 批注弹窗与备忘弹窗 textarea 改用 aria-labelledby 关联标题（避免 Obsidian 悬停弹黑气泡）；备忘在 custom 位置显示复位按钮且点击后隐藏
 		const commentPop = S.nrOpenCommentPopover({ anchorEl: anchor, doc, win: doc.defaultView, title: 'Block note' });
 		const commentArea = commentPop.el.children.find((c) => c.tagName === 'TEXTAREA');
-		assertEq(commentArea.getAttribute('aria-label'), 'Block note');
+		assertEq(commentArea.getAttribute('aria-labelledby'), commentPop.el.getAttribute('aria-labelledby'));
+		assert(!commentArea.getAttribute('aria-label'), '批注 textarea 不应挂 aria-label 以免触发 Obsidian 悬停气泡');
 		S.nrCloseActivePopover();
 
 		let resetCalls = 0;
@@ -3840,7 +3888,8 @@ async function runPluginTests() {
 		});
 		const memoBody = memoPop.el.children.find((c) => c.className === 'nr-memo-body');
 		const memoArea = memoBody.children.find((c) => c.tagName === 'TEXTAREA');
-		assert(!!memoArea.getAttribute('aria-label'), '备忘 textarea 应具备 aria-label');
+		assertEq(memoArea.getAttribute('aria-labelledby'), memoPop.el.getAttribute('aria-labelledby'));
+		assert(!memoArea.getAttribute('aria-label'), '备忘 textarea 不应挂 aria-label 以免触发 Obsidian 悬停气泡');
 		const memoHead = memoPop.el.children.find((c) => c.className === 'nr-popover-head');
 		const memoHeadActions = memoHead.children.find((c) => c.className === 'nr-popover-head-actions');
 		const resetBtn = memoHeadActions.children.find((c) => String(c.className).includes('nr-memo-reset-pos-btn'));
@@ -4256,6 +4305,700 @@ async function runPluginTests() {
 		h.plugin.refreshView(h.view);
 		v = h.cm.state.field(S.nrStateField);
 		assertEq(v.nodes.length, 4, 'auto 且关闭严格换行时应拆为 4 块');
+	});
+
+	check('备注/备忘浮窗关闭不触发滚动，点外部关闭不抢回旧焦点', () => {
+		const makeNode = (tag) => {
+			const el = makeFakeEl(doc);
+			el.tagName = String(tag || 'div').toUpperCase();
+			el.value = '';
+			el.focus = () => {
+				doc.activeElement = el;
+			};
+			el.setSelectionRange = () => {};
+			el.contains = (t) => t === el || el.children.some((c) => c === t || (c.contains && c.contains(t)));
+			el.querySelectorAll = () => [];
+			return el;
+		};
+		const doc = {
+			activeElement: null,
+			listeners: {},
+			addEventListener(type, fn) {
+				(this.listeners[type] || (this.listeners[type] = [])).push(fn);
+			},
+			removeEventListener(type, fn) {
+				const list = this.listeners[type] || [];
+				const idx = list.indexOf(fn);
+				if (idx >= 0) list.splice(idx, 1);
+			},
+			createElement: makeNode,
+		};
+		doc.body = makeNode('body');
+		doc.defaultView = {
+			innerWidth: 1024,
+			innerHeight: 768,
+			setTimeout: () => 0,
+			clearTimeout: () => {},
+		};
+		const focusCalls = [];
+		const prevFocus = makeNode('div');
+		prevFocus.isConnected = true;
+		prevFocus.focus = (opts) => {
+			focusCalls.push(opts);
+			doc.activeElement = prevFocus;
+		};
+		const anchorEl = makeNode('span');
+		anchorEl.isConnected = true;
+		anchorEl.getBoundingClientRect = () => ({ left: 100, right: 120, top: 100, bottom: 120, width: 20, height: 20 });
+
+		// 1. 备注浮窗点击关闭按钮 → 归还焦点且 preventScroll: true
+		doc.activeElement = prevFocus;
+		const pop1 = S.nrOpenCommentPopover({
+			anchorEl,
+			doc,
+			win: doc.defaultView,
+			title: 'Note',
+			initialText: 'hello',
+		});
+		const headActions = pop1.el.children[0].children.find((c) => c.className === 'nr-popover-head-actions');
+		const closeBtn = headActions.children.find((c) => c.className === 'nr-popover-x');
+		assert(closeBtn, '未找到备注浮窗关闭按钮');
+		closeBtn.fire('click', { preventDefault() {}, stopPropagation() {} });
+		assertEq(focusCalls.length, 1, '点击关闭按钮应归还焦点');
+		assertEq(focusCalls[0], { preventScroll: true }, '关闭备注浮窗必须 preventScroll: true');
+
+		// 2. 备注浮窗点外部关闭 → 不抢回旧焦点
+		focusCalls.length = 0;
+		doc.activeElement = prevFocus;
+		S.nrOpenCommentPopover({
+			anchorEl,
+			doc,
+			win: doc.defaultView,
+			title: 'Note',
+			initialText: 'hello',
+		});
+		const outside = makeNode('p');
+		for (const fn of (doc.listeners.pointerdown || []).slice()) {
+			fn({ target: outside });
+		}
+		assertEq(focusCalls.length, 0, '点外部关闭备注浮窗不应抢回旧焦点');
+
+		// 3. 备忘浮窗关闭 → 归还焦点且 preventScroll: true
+		focusCalls.length = 0;
+		doc.activeElement = prevFocus;
+		const memo = S.nrOpenMemoPopover({
+			anchorEl,
+			doc,
+			win: doc.defaultView,
+			key: 'notes/test.md',
+			initialText: 'memo',
+			onSave() {},
+		});
+		memo.close();
+		assertEq(focusCalls.length, 1, '关闭备忘浮窗应归还焦点');
+		assertEq(focusCalls[0], { preventScroll: true }, '关闭备忘浮窗必须 preventScroll: true');
+	});
+
+	await checkAsync('顶栏批注胶囊统一计入未解决段落备注与划词批注并可逐条跳转', async () => {
+		const noteText = ['# Heading', '', 'Alpha sentence here.', '', 'Beta sentence here.'].join('\n');
+		const h = makePluginHarness(noteText, 0, 0);
+		h.view.__nrShell = {
+			topbar: makeFakeEl(fakeDoc),
+			drawer: makeFakeEl(fakeDoc),
+			drawerInner: makeFakeEl(fakeDoc),
+			contentEl: makeFakeEl(fakeDoc),
+			topSig: '',
+			drawerSig: '',
+			drawerOpen: false,
+			tab: 'todo',
+		};
+		h.view.__nrShell.topbar.ownerDocument = fakeDoc;
+		h.view.__nrShell.drawer.ownerDocument = fakeDoc;
+
+		const getCommentsChip = () => {
+			const filtersList = h.view.__nrShell.topbar.children.filter((c) => c.className === 'nr-topbar-filters');
+			const filters = filtersList[filtersList.length - 1];
+			return filters.children.find((c) => c.getAttribute('data-filter') === 'inline');
+		};
+		const getChipCount = (chip) =>
+			Number(chip.children.find((c) => c.className === 'nr-chip-count').textContent);
+
+		// 1. 容器标题上的段落备注也计入顶栏批注胶囊，aria-label 明确未解决语义
+		await h.plugin.setBlockNote(h.cm, 0, 'Heading note');
+		let v = h.cm.state.field(S.nrStateField);
+		S.nrRefreshTopbar(h.plugin, h.view, v);
+		let chip = getCommentsChip();
+		assertEq(getChipCount(chip), 1, '段落备注应计入顶栏批注数量');
+		assert(/未解决|Unresolved/i.test(chip.getAttribute('aria-label')), `aria-label 应说明未解决：${chip.getAttribute('aria-label')}`);
+
+		// 2. 再加一条未解决划词批注 → 计数变 2
+		const from = noteText.indexOf('Beta');
+		h.select(from, from + 4);
+		await h.plugin.applyInlineStyle(h.cm, 'highlight', '#facc15');
+		const inlineId = h.cm.state.field(S.nrStateField).inlineMarks[0].id;
+		await h.plugin.setInlineComment(h.cm, inlineId, 'Inline note');
+		v = h.cm.state.field(S.nrStateField);
+		S.nrRefreshTopbar(h.plugin, h.view, v);
+		assertEq(getChipCount(getCommentsChip()), 2, '顶栏批注应合计段落备注与划词批注');
+
+		// 3. jumpToNextOfKind('inline') 按文档顺序依次跳段落备注与划词批注
+		const pulsed = [];
+		h.plugin.pulseRange = (_view, f, t) => pulsed.push([f, t]);
+		h.select(0, 0);
+		h.plugin.jumpToNextOfKind(h.cm, 'inline'); // head=0, 应跳到 from > 0 的划词批注（heading from=0）
+		assertEq(pulsed[0], [from, from + 4], '从开头跳转应命中下一处划词批注');
+		h.select(from, from);
+		h.plugin.jumpToNextOfKind(h.cm, 'inline'); // 回绕到段落备注（节点 0）
+		assertEq(pulsed[1], [v.nodes[0].from, v.nodes[0].to], '末尾跳转应回绕到段落备注');
+
+		// 4. 段落备注标为已解决 → 顶栏降回 1，侧栏批注 Tab 仍保留 2
+		await h.plugin.toggleBlockActionResolved(h.cm, 0);
+		v = h.cm.state.field(S.nrStateField);
+		S.nrRefreshTopbar(h.plugin, h.view, v);
+		assertEq(getChipCount(getCommentsChip()), 1, '已解决段落备注不应再计入顶栏未解决批注');
+		assertEq(S.nrCollectCommentItems(v).length, 2, '侧栏批注 Tab 应保留已解决项');
+	});
+
+	await checkAsync('备注解决解耦、改措辞与切状态不复活已解决备注', async () => {
+		const noteText = ['# Title', '', 'First paragraph.', '', 'Second paragraph.'].join('\n');
+		const h = makePluginHarness(noteText, 0, 0);
+		await h.plugin.setBlockStatus(h.cm, 1, 'issue');
+		await h.plugin.setBlockNote(h.cm, 1, 'Original note');
+		let v = h.cm.state.field(S.nrStateField);
+		const markId = v.marks.find((m) => m._nodeIndex === 1).id;
+
+		// 1. toggleBlockNoteResolved / resolveItem(noteOnly) 只切 resolved，不改 statusId
+		await h.plugin.resolveItem(h.view, 'block', markId, { noteOnly: true });
+		v = h.cm.state.field(S.nrStateField);
+		let m = v.marks.find((x) => x.id === markId);
+		assertEq(m.resolved, true, 'noteOnly 应把备注标为已解决');
+		assertEq(m.statusId, 'issue', 'noteOnly 不应改动段落审阅状态');
+
+		// 2. 修改已有已解决备注措辞 → 保留 resolved 与原 statusId
+		h.plugin.settings.autoNoteStatusId = 'pending';
+		await h.plugin.setBlockNote(h.cm, 1, 'Edited note', markId);
+		v = h.cm.state.field(S.nrStateField);
+		m = v.marks.find((x) => x.id === markId);
+		assertEq(m.note, 'Edited note');
+		assertEq(m.resolved, true, '改措辞不应重置 resolved');
+		assertEq(m.statusId, 'issue', '改措辞不应重新触发自动改态');
+
+		// 3. 切换段落状态 → 不把已解决备注打回未解决
+		await h.plugin.setBlockStatus(h.cm, 1, 'confirmed');
+		v = h.cm.state.field(S.nrStateField);
+		m = v.marks.find((x) => x.id === markId);
+		assertEq(m.statusId, 'confirmed');
+		assertEq(m.resolved, true, '切换段落状态不应复活已解决备注');
+	});
+
+	await checkAsync('autoInlineCommentStatusId 仅在写入非空批注时自动标记所属段落', async () => {
+		const noteText = ['First paragraph here.', '', 'Second paragraph here.', '', 'Third paragraph here.'].join('\n');
+		const h = makePluginHarness(noteText, 0, 0);
+		h.plugin.loadData = async () => ({});
+		await h.plugin.loadSettings();
+		assertEq(h.plugin.settings.autoInlineCommentStatusId, '', '默认应为不自动标记');
+
+		h.plugin.settings.autoInlineCommentStatusId = 'issue';
+		// 1. 纯高亮不触发
+		const f1 = noteText.indexOf('First');
+		h.select(f1, f1 + 5);
+		await h.plugin.applyInlineStyle(h.cm, 'highlight', '#facc15');
+		let v = h.cm.state.field(S.nrStateField);
+		assertEq(v.effective[0].statusId, null, '纯高亮不应自动标记段落');
+
+		// 2. 写入非空批注触发（未标记 → issue）
+		const im1 = v.inlineMarks[0].id;
+		await h.plugin.setInlineComment(h.cm, im1, 'Fix wording');
+		v = h.cm.state.field(S.nrStateField);
+		assertEq(v.effective[0].statusId, 'issue', '写入非空行内批注应自动标为 issue');
+
+		// 3. 已完成段落写入非空批注 → 改为 issue
+		await h.plugin.setBlockStatus(h.cm, 1, 'confirmed');
+		const f2 = noteText.indexOf('Second');
+		h.select(f2, f2 + 6);
+		await h.plugin.applyInlineStyle(h.cm, 'highlight', '#facc15');
+		const im2 = h.cm.state.field(S.nrStateField).inlineMarks.find((x) => x._from === f2).id;
+		await h.plugin.setInlineComment(h.cm, im2, 'Re-check');
+		v = h.cm.state.field(S.nrStateField);
+		assertEq(v.effective[1].statusId, 'issue', '已完成段落写入非空批注应自动标为 issue');
+
+		// 4. 已是其他非完成态（pending）→ 保持不变
+		await h.plugin.setBlockStatus(h.cm, 2, 'pending');
+		const f3 = noteText.indexOf('Third');
+		h.select(f3, f3 + 5);
+		await h.plugin.applyInlineStyle(h.cm, 'highlight', '#facc15');
+		const im3 = h.cm.state.field(S.nrStateField).inlineMarks.find((x) => x._from === f3).id;
+		await h.plugin.setInlineComment(h.cm, im3, 'Keep pending');
+		v = h.cm.state.field(S.nrStateField);
+		assertEq(v.effective[2].statusId, 'pending', '已有未完成态时不应覆盖');
+	});
+
+	check('topbarChips 可单独隐藏进度条与各分类/批注胶囊，断开锚点仍兜底 fixed 定位', () => {
+		const h = makePluginHarness('# H\n\nBody.', 0, 0);
+		h.view.__nrShell = {
+			topbar: makeFakeEl(fakeDoc),
+			drawer: makeFakeEl(fakeDoc),
+			drawerInner: makeFakeEl(fakeDoc),
+			contentEl: makeFakeEl(fakeDoc),
+			topSig: '',
+			drawerSig: '',
+			drawerOpen: false,
+			tab: 'todo',
+		};
+		h.view.__nrShell.topbar.ownerDocument = fakeDoc;
+		h.plugin.settings.topbarChips = { progress: false, unmarked: false, pending: false, comments: false };
+		const v = h.cm.state.field(S.nrStateField);
+		S.nrRefreshTopbar(h.plugin, h.view, v);
+		const bar = h.view.__nrShell.topbar;
+		assert(!bar.children.some((c) => c.className === 'nr-topbar-progress'), '隐藏 progress 后不应渲染进度条');
+		const filters = bar.children.find((c) => c.className === 'nr-topbar-filters');
+		assert(filters, '仍有未隐藏的状态胶囊 issue');
+		const ids = filters.children.map((c) => c.getAttribute('data-filter'));
+		assertEq(ids, ['issue'], '仅应保留未隐藏的 issue 胶囊');
+
+		// 断开的旧锚点仍应调用 nrPlaceFloating 并设为 position: fixed
+		const makeNode = (tag) => {
+			const el = makeFakeEl(doc);
+			el.tagName = String(tag || 'div').toUpperCase();
+			el.value = '';
+			el.focus = () => {};
+			el.setSelectionRange = () => {};
+			el.contains = (t) => t === el;
+			el.querySelectorAll = () => [];
+			return el;
+		};
+		const doc = {
+			activeElement: null,
+			addEventListener() {},
+			removeEventListener() {},
+			createElement: makeNode,
+		};
+		doc.body = makeNode('body');
+		doc.defaultView = { innerWidth: 1024, innerHeight: 768, setTimeout: () => 0, clearTimeout: () => {} };
+		const deadAnchor = makeNode('span');
+		deadAnchor.isConnected = false;
+		const pop = S.nrOpenCommentPopover({
+			anchorEl: deadAnchor,
+			doc,
+			win: doc.defaultView,
+			title: 'Note',
+		});
+		assertEq(pop.el.style.position, 'fixed', '锚点断开时也必须兜底设为 fixed 定位');
+		pop.close();
+	});
+
+	await checkAsync('抽屉批注 Tab 支持全部/未解决/已解决二级筛选', async () => {
+		const noteText = ['First paragraph.', '', 'Second paragraph.'].join('\n');
+		const h = makePluginHarness(noteText, 0, 0);
+		h.view.__nrShell = {
+			topbar: makeFakeEl(fakeDoc),
+			drawer: makeFakeEl(fakeDoc),
+			drawerInner: makeFakeEl(fakeDoc),
+			contentEl: makeFakeEl(fakeDoc),
+			topSig: '',
+			drawerSig: '',
+			drawerOpen: true,
+			tab: 'comments',
+			commentFilter: 'all',
+		};
+		h.view.__nrShell.topbar.ownerDocument = fakeDoc;
+		h.view.__nrShell.drawer.ownerDocument = fakeDoc;
+
+		await h.plugin.setBlockNote(h.cm, 0, 'Open block note');
+		const from = noteText.indexOf('Second');
+		h.select(from, from + 6);
+		await h.plugin.applyInlineStyle(h.cm, 'highlight', '#facc15');
+		const imId = h.cm.state.field(S.nrStateField).inlineMarks[0].id;
+		await h.plugin.setInlineComment(h.cm, imId, 'Resolved inline');
+		await h.plugin.toggleInlineResolved(h.cm, imId);
+
+		const v = h.cm.state.field(S.nrStateField);
+		assertEq(S.nrCollectCommentItems(v).length, 2);
+		assertEq(S.nrCollectCommentItems(v, 'all').length, 2);
+		assertEq(S.nrCollectCommentItems(v, 'open').length, 1);
+		assertEq(S.nrCollectCommentItems(v, 'resolved').length, 1);
+
+		const renderFresh = () => {
+			h.view.__nrShell.drawerInner.children = [];
+			h.view.__nrShell.drawerSig = '';
+			S.nrRefreshDrawer(h.plugin, h.view);
+			return h.view.__nrShell.drawerInner;
+		};
+
+		let inner = renderFresh();
+		const sub = inner.children.find((c) => c.className === 'nr-drawer-subfilters');
+		assert(sub && sub.children.length === 3, '批注 Tab 应渲染 3 个二级筛选按钮');
+		assertEq(inner.children.find((c) => c.className === 'nr-drawer-list').children.length, 2, 'all 应显示 2 条');
+
+		h.view.__nrShell.commentFilter = 'open';
+		inner = renderFresh();
+		assertEq(inner.children.find((c) => c.className === 'nr-drawer-list').children.length, 1, 'open 应显示 1 条');
+
+		h.view.__nrShell.commentFilter = 'resolved';
+		inner = renderFresh();
+		assertEq(inner.children.find((c) => c.className === 'nr-drawer-list').children.length, 1, 'resolved 应显示 1 条');
+
+		// 全部解决后再切 open → 应显示空态文案
+		await h.plugin.toggleBlockNoteResolved(h.cm, 0);
+		h.view.__nrShell.commentFilter = 'open';
+		inner = renderFresh();
+		const emptyEl = inner.children.find((c) => c.className === 'nr-drawer-list').children[0];
+		assertEq(emptyEl.className, 'nr-drawer-empty', 'open 无结果时应展示空态');
+		assert(/未解决|unresolved/i.test(emptyEl.textContent), `空态文案不对：${emptyEl.textContent}`);
+
+		// todo Tab 不显示二级筛选
+		h.view.__nrShell.tab = 'todo';
+		inner = renderFresh();
+		assert(!inner.children.some((c) => c.className === 'nr-drawer-subfilters'), '待处理 Tab 不应渲染二级筛选');
+	});
+
+	await checkAsync('解耦回归：待处理/全部 Tab 解决按钮、标完剩余与自动标记不复活已解决备注', async () => {
+		const noteText = ['Alpha paragraph.', '', 'Beta paragraph.', '', 'Gamma paragraph.', '', 'Delta paragraph.'].join('\n');
+		const h = makePluginHarness(noteText, 0, 0);
+		h.view.__nrShell = {
+			topbar: makeFakeEl(fakeDoc),
+			drawer: makeFakeEl(fakeDoc),
+			drawerInner: makeFakeEl(fakeDoc),
+			contentEl: makeFakeEl(fakeDoc),
+			topSig: '',
+			drawerSig: '',
+			drawerOpen: true,
+			tab: 'todo',
+			commentFilter: 'all',
+		};
+		h.view.__nrShell.topbar.ownerDocument = fakeDoc;
+		h.view.__nrShell.drawer.ownerDocument = fakeDoc;
+
+		const renderFresh = () => {
+			h.view.__nrShell.drawerInner.children = [];
+			h.view.__nrShell.drawerSig = '';
+			S.nrRefreshDrawer(h.plugin, h.view);
+			return h.view.__nrShell.drawerInner.children.find((c) => c.className === 'nr-drawer-list');
+		};
+		const findCardById = (list, id) => list.children.find((c) => c.getAttribute('data-id') === id);
+		const resolveBtnOf = (card) =>
+			card.children.find((c) => c.className === 'nr-card-actions').children.find((b) => b.getAttribute('data-act') === 'resolve');
+		const badgesTextOf = (card) => {
+			const main = card.children.find((c) => c.className === 'nr-card-main');
+			const row = main.children.find((c) => c.className === 'nr-card-badges');
+			return row ? row.children.map((b) => b.textContent).join('|') : '';
+		};
+
+		// 1a. issue + noteOnly 解决备注 → 待处理 Tab 仍为未解决，点一次 resolveItem 直接标 confirmed（不复活备注）
+		await h.plugin.setBlockStatus(h.cm, 0, 'issue');
+		await h.plugin.setBlockNote(h.cm, 0, 'Fix typo');
+		let v = h.cm.state.field(S.nrStateField);
+		const id0 = v.marks.find((m) => m._nodeIndex === 0).id;
+		await h.plugin.resolveItem(h.view, 'block', id0, { noteOnly: true });
+		let list = renderFresh();
+		let card0 = findCardById(list, id0);
+		assert(card0, 'issue 段落即使备注已解决仍应留在待处理 Tab');
+		assertEq(resolveBtnOf(card0).getAttribute('data-resolved'), '0', '待处理 Tab 解决按钮应为未解决状态');
+		await h.plugin.resolveItem(h.view, 'block', id0);
+		v = h.cm.state.field(S.nrStateField);
+		assertEq(v.marks.find((m) => m.id === id0).statusId, 'confirmed', '点一次应把段落标为 confirmed');
+		assertEq(v.marks.find((m) => m.id === id0).resolved, true, '不应把已解决备注打回未解决');
+
+		// 1b. 无备注 issue 解决后再改回 issue（残留 resolved=true）→ 无「已解决」徽章，btn=0，点一次即解决
+		await h.plugin.setBlockStatus(h.cm, 1, 'issue');
+		await h.plugin.toggleBlockActionResolved(h.cm, 1);
+		await h.plugin.setBlockStatus(h.cm, 1, 'issue');
+		v = h.cm.state.field(S.nrStateField);
+		const id1 = v.marks.find((m) => m._nodeIndex === 1).id;
+		list = renderFresh();
+		const card1 = findCardById(list, id1);
+		assert(!/已解决|Resolved/i.test(badgesTextOf(card1)), `无备注 issue 不应显示已解决徽章：${badgesTextOf(card1)}`);
+		assertEq(resolveBtnOf(card1).getAttribute('data-resolved'), '0', '残留 resolved=true 的 issue 按钮应为未解决');
+		await h.plugin.toggleBlockActionResolved(h.cm, 1);
+		v = h.cm.state.field(S.nrStateField);
+		assertEq(v.marks.find((m) => m.id === id1).statusId, 'confirmed', '点一次即可解决');
+
+		// 1c. 全部 Tab 中边槽直标 confirmed（resolved=false）→ 按钮应为 data-resolved=1，点一次撤回为 issue
+		await h.plugin.setBlockStatus(h.cm, 2, 'confirmed');
+		v = h.cm.state.field(S.nrStateField);
+		const id2 = v.marks.find((m) => m._nodeIndex === 2).id;
+		h.view.__nrShell.tab = 'all';
+		list = renderFresh();
+		const card2 = findCardById(list, id2);
+		assertEq(resolveBtnOf(card2).getAttribute('data-resolved'), '1', '全部 Tab 中 confirmed 应显示为已解决');
+		await h.plugin.toggleBlockActionResolved(h.cm, 2);
+		v = h.cm.state.field(S.nrStateField);
+		assertEq(v.marks.find((m) => m.id === id2).statusId, 'issue', '再次切换应撤回为 issue');
+
+		// 2. 纯备注且已解决 → markRemainingAsDone 与 autoMarkTick 不复活 resolved
+		h.plugin.settings.autoNoteStatusId = '';
+		await h.plugin.setBlockNote(h.cm, 3, 'Resolved pure note');
+		await h.plugin.toggleBlockNoteResolved(h.cm, 3);
+		v = h.cm.state.field(S.nrStateField);
+		const id3 = v.marks.find((m) => m._nodeIndex === 3).id;
+		assertEq(v.marks.find((m) => m.id === id3).resolved, true);
+		await h.plugin.markRemainingAsDone(h.view);
+		v = h.cm.state.field(S.nrStateField);
+		assertEq(v.marks.find((m) => m.id === id3).statusId, 'confirmed', 'markRemainingAsDone 应补上完成态');
+		assertEq(v.marks.find((m) => m.id === id3).resolved, true, 'markRemainingAsDone 不应复活已解决备注');
+
+		// autoMarkTick 也不复活已解决纯备注
+		const h2 = makePluginHarness('Solo paragraph.', 0, 0);
+		h2.plugin.settings.autoNoteStatusId = '';
+		await h2.plugin.setBlockNote(h2.cm, 0, 'Checked');
+		await h2.plugin.toggleBlockNoteResolved(h2.cm, 0);
+		h2.patch({ autoMark: true, enabled: true });
+		h2.cm.coordsAtPos = () => ({ top: 10, bottom: 30, left: 0, right: 100 });
+		h2.cm.viewport = { from: 0, to: 15 };
+		const prevDoc = fakeDoc.hasFocus;
+		fakeDoc.hasFocus = () => true;
+		try {
+			h2.plugin.autoMarkTick(h2.view, 1000);
+			h2.plugin.autoMarkTick(h2.view, 3000);
+		} finally {
+			fakeDoc.hasFocus = prevDoc;
+		}
+		v = h2.cm.state.field(S.nrStateField);
+		assertEq(v.marks[0].statusId, 'confirmed', 'autoMarkTick 应自动标记完成态');
+		assertEq(v.marks[0].resolved, true, 'autoMarkTick 不应复活已解决备注');
+	});
+
+	await checkAsync('ensureReady 在 nodesStale 时刷新段落树', async () => {
+		const h = makePluginHarness('First line.', 0, 0);
+		h.patch({ key: h.view.file.path, enabled: false, marks: [], inlineMarks: [] });
+		h.plugin.store.loaded.add(h.view.file.path);
+		const updated = 'First line.\n\nSecond newly typed paragraph.';
+		h.change(updated, [{ fromA: 11, toA: 11, fromB: 11, toB: updated.length }]);
+		// 同步更新 mock state.doc 以模拟真实 CM6 事务后的最新文档
+		h.cm.state.doc = makeDoc(updated);
+		assertEq(h.cm.state.field(S.nrStateField).nodesStale, true, '关闭期间编辑应标记 nodesStale');
+		await h.plugin.ensureReady(h.view);
+		const v = h.cm.state.field(S.nrStateField);
+		assertEq(v.nodesStale, false, 'ensureReady 后 nodesStale 应清除');
+		assertEq(v.nodes.length, 2, 'ensureReady 后应解析出新增的第二段');
+		const pos = updated.indexOf('Second');
+		h.select(pos, pos);
+		assertEq(S.nrBlockIndexAtCursor(h.cm.state), 1, '光标在新段落时应命中节点 1');
+	});
+
+	await checkAsync('顶栏批注胶囊排除失锚划词批注，清除弹窗含纯备注提醒，全隐藏顶栏塌陷为 0', async () => {
+		const noteText = ['First paragraph.', '', 'Second paragraph.'].join('\n');
+		const h = makePluginHarness(noteText, 0, 0);
+		h.view.__nrShell = {
+			topbar: makeFakeEl(fakeDoc),
+			drawer: makeFakeEl(fakeDoc),
+			drawerInner: makeFakeEl(fakeDoc),
+			contentEl: makeFakeEl(fakeDoc),
+			topSig: '',
+			drawerSig: '',
+			drawerOpen: false,
+			tab: 'todo',
+		};
+		h.view.__nrShell.topbar.ownerDocument = fakeDoc;
+		h.view.__nrShell.drawer.ownerDocument = fakeDoc;
+
+		// #4 失锚划词批注不计入顶栏批注胶囊，但阻止 allDone
+		await h.plugin.setBlockStatus(h.cm, 0, 'confirmed');
+		await h.plugin.setBlockStatus(h.cm, 1, 'confirmed');
+		h.patch({
+			inlineMarks: [
+				{
+					id: 'im_orphan',
+					styles: ['highlight'],
+					color: '#f59e0b',
+					comment: 'Ghost comment',
+					resolved: false,
+					isOrphaned: true,
+					startLine: 0,
+					startChar: 0,
+					endLine: 0,
+					endChar: 5,
+					selectedText: 'Gone',
+				},
+			],
+		});
+		let v = h.cm.state.field(S.nrStateField);
+		S.nrRefreshTopbar(h.plugin, h.view, v);
+		const filters = h.view.__nrShell.topbar.children.find((c) => c.className === 'nr-topbar-filters');
+		const commentsChip = filters.children.find((c) => c.getAttribute('data-filter') === 'inline');
+		const chipCount = Number(commentsChip.children.find((c) => c.className === 'nr-chip-count').textContent);
+		assertEq(chipCount, 0, '失锚划词批注不应计入可跳转的顶栏批注胶囊');
+		const progressEl = h.view.__nrShell.topbar.children.find((c) => c.className === 'nr-topbar-progress');
+		const progressText = progressEl.children.find((c) => c.className.includes('nr-progress-text')).textContent;
+		assert(!/All done|全部完成/.test(progressText), `存在未解决失锚批注时不应误判全部完成：${progressText}`);
+
+		// #8 全部隐藏顶栏项 → contentEl 带 nr-topbar-empty，重新开启任一项则移除
+		h.plugin.settings.topbarChips = { progress: false, unmarked: false, pending: false, issue: false, comments: false };
+		h.plugin.settings.topbarTools = { furthest: false, dim: false, auto: false, markrest: false, memo: false, drawer: false, clear: false };
+		h.view.__nrShell.topbar.children = [];
+		h.view.__nrShell.topSig = '';
+		S.nrRefreshTopbar(h.plugin, h.view, v);
+		assertEq(h.view.__nrShell.topbar.children.length, 0, '全部隐藏后顶栏应无子元素');
+		assertEq(h.view.__nrShell.contentEl.classList.contains('nr-topbar-empty'), true, '全空顶栏应加 nr-topbar-empty');
+		h.plugin.settings.topbarChips.progress = true;
+		h.view.__nrShell.topbar.children = [];
+		S.nrRefreshTopbar(h.plugin, h.view, v);
+		assertEq(h.view.__nrShell.contentEl.classList.contains('nr-topbar-empty'), false, '恢复任一项应移除 nr-topbar-empty');
+
+		// #6 仅有未解决纯备注时，清除弹窗仍应渲染 .nr-dialog-warn
+		const h3 = makePluginHarness('# Heading\n\nBody.', 0, 0);
+		h3.plugin.settings.autoNoteStatusId = '';
+		await h3.plugin.setBlockNote(h3.cm, 0, 'Unresolved heading note');
+		const doc = {
+			activeElement: null,
+			listeners: {},
+			addEventListener(type, fn) { (this.listeners[type] || (this.listeners[type] = [])).push(fn); },
+			removeEventListener(type, fn) {
+				const list = this.listeners[type] || [];
+				const at = list.indexOf(fn);
+				if (at >= 0) list.splice(at, 1);
+			},
+			createElement() {
+				const el = makeFakeEl(doc);
+				el.contains = (t) => t === el || el.children.some((c) => c === t || (c.contains && c.contains(t)));
+				el.focus = () => {};
+				el.querySelectorAll = () => [];
+				return el;
+			},
+			body: null,
+		};
+		doc.body = makeFakeEl(doc);
+		doc.defaultView = { innerWidth: 1024, innerHeight: 768 };
+		h3.view.contentEl = makeFakeEl(doc);
+		const dlg = S.nrOpenClearDialog(h3.plugin, h3.view, h3.view.contentEl);
+		const warn = dlg.children.find((c) => c.className === 'nr-dialog-warn');
+		assert(warn, '仅含未解决段落纯备注时，清除弹窗也应显示风险警告');
+		S.nrCloseClearDialog();
+	});
+
+	await checkAsync('openInlineCommentForSelection 遵循 autoInlineCommentStatusId 并避开 frontmatter / 前导空行', async () => {
+		const noteText = ['---', 'title: Test', '---', '', 'First paragraph.', '', 'Second paragraph.'].join('\n');
+		const h = makePluginHarness(noteText, 0, 0);
+		h.plugin.settings.autoInlineCommentStatusId = 'issue';
+		const doc = {
+			activeElement: null,
+			listeners: {},
+			addEventListener(type, fn) { (this.listeners[type] || (this.listeners[type] = [])).push(fn); },
+			removeEventListener(type, fn) {
+				const list = this.listeners[type] || [];
+				const at = list.indexOf(fn);
+				if (at >= 0) list.splice(at, 1);
+			},
+			createElement(tag) {
+				const el = makeFakeEl(doc);
+				el.tagName = String(tag || 'div').toUpperCase();
+				el.value = '';
+				el.focus = () => {};
+				el.setSelectionRange = () => {};
+				el.contains = (t) => t === el || el.children.some((c) => c === t || (c.contains && c.contains(t)));
+				el.querySelectorAll = () => [];
+				return el;
+			},
+			body: null,
+		};
+		doc.body = makeFakeEl(doc);
+		doc.defaultView = { innerWidth: 1024, innerHeight: 768, setTimeout: () => 0, clearTimeout: () => {} };
+		h.cm.dom.ownerDocument = doc;
+
+		const submitComment = async (from, to, text) => {
+			h.select(from, to);
+			h.plugin.openInlineCommentForSelection(h.view, { left: 10, right: 50, top: 10, bottom: 20, width: 40, height: 10 });
+			const pop = doc.body.children.find((c) => c.className === 'nr-popover');
+			assert(pop, '应打开划词批注浮窗');
+			const area = pop.children.find((c) => c.tagName === 'TEXTAREA');
+			area.value = text;
+			area.fire('keydown', { key: 'Enter', metaKey: true, ctrlKey: false, isComposing: false, keyCode: 13, preventDefault() {}, stopPropagation() {} });
+			await tick();
+			await tick();
+		};
+
+		// 1. 选区在 YAML frontmatter 内 → 不应误标正文第 0 段
+		const fmFrom = noteText.indexOf('title');
+		await submitComment(fmFrom, fmFrom + 5, 'Frontmatter note');
+		let v = h.cm.state.field(S.nrStateField);
+		assertEq(v.effective[0].statusId, null, 'frontmatter 批注不应误标正文第一段');
+
+		// 2. 选区从第二段前的空行开始、跨入第二段 → 应标第二段（node 1），而非第一段（node 0）
+		const secondPos = noteText.indexOf('Second');
+		await submitComment(secondPos - 1, secondPos + 6, 'Second note');
+		v = h.cm.state.field(S.nrStateField);
+		assertEq(v.effective[0].statusId, null, '跨前导空行起选不应误标上一段');
+		assertEq(v.effective[1].statusId, 'issue', '跨前导空行起选应标真正覆盖的第二段');
+	});
+
+	await checkAsync('UI/UX 统一性回归：大容器无悬停 aria-label、摘录清洗 Markdown、解决语义统一、失锚段落可编辑', async () => {
+		const noteText = ['**Jamming Attack** [[Ref|Alias]] text.', '', 'Second line.'].join('\n');
+		const h = makePluginHarness(noteText, 0, 0);
+		h.view.__nrShell = {
+			topbar: makeFakeEl(fakeDoc),
+			drawer: makeFakeEl(fakeDoc),
+			drawerInner: makeFakeEl(fakeDoc),
+			contentEl: makeFakeEl(fakeDoc),
+			topSig: '',
+			drawerSig: '',
+			drawerOpen: true,
+			tab: 'comments',
+			commentFilter: 'all',
+		};
+		h.view.__nrShell.topbar.ownerDocument = fakeDoc;
+		h.view.__nrShell.drawer.ownerDocument = fakeDoc;
+
+		await h.plugin.setNoteMemo(h.cm, 'Memo content');
+		await h.plugin.setBlockNote(h.cm, 0, 'Open block note');
+		await h.plugin.setBlockNote(h.cm, 1, 'Resolved block note');
+		await h.plugin.toggleBlockNoteResolved(h.cm, 1);
+
+		const renderFresh = () => {
+			h.view.__nrShell.drawerInner.children = [];
+			h.view.__nrShell.drawerSig = '';
+			S.nrRefreshDrawer(h.plugin, h.view);
+			return h.view.__nrShell.drawerInner;
+		};
+
+		const inner = renderFresh();
+		const sub = inner.children.find((c) => c.className === 'nr-drawer-subfilters');
+		const list = inner.children.find((c) => c.className === 'nr-drawer-list');
+		const memoCard = list.children.find((c) => c.className === 'nr-memo-card');
+		assert(sub && !sub.getAttribute('aria-label') && sub.getAttribute('aria-labelledby'), 'subfilters 应改用 aria-labelledby');
+		assert(list && !list.getAttribute('aria-label') && list.getAttribute('aria-labelledby'), 'drawer-list 应改用 aria-labelledby');
+		assert(memoCard && !memoCard.getAttribute('aria-label') && memoCard.getAttribute('aria-labelledby'), 'memo-card 应改用 aria-labelledby');
+
+		const cards = list.children.filter((c) => c.className === 'nr-card');
+		const openCard = cards[0];
+		const resolvedCard = cards[1];
+		const openMain = openCard.children.find((c) => c.className === 'nr-card-main');
+		assert(!openMain.getAttribute('aria-label'), 'card-main 不应挂 aria-label 以免触发 Obsidian 大黑块气泡');
+		const excerpt = openMain.children.find((c) => c.className === 'nr-card-excerpt');
+		assertEq(excerpt.textContent, 'Jamming Attack Alias text.', '摘录应清洗 Markdown 粗体与双链语法');
+
+		const openResolveBtn = openCard.children.find((c) => c.className === 'nr-card-actions').children.find((b) => b.getAttribute('data-act') === 'resolve');
+		assert(String(openResolveBtn.className).includes('nr-card-btn--resolve'), '未解决按钮应使用绿色引导类 nr-card-btn--resolve');
+
+		const resolvedMain = resolvedCard.children.find((c) => c.className === 'nr-card-main');
+		const resolvedBadges = resolvedMain.children.find((c) => c.className === 'nr-card-badges');
+		assert(resolvedBadges.children.some((b) => String(b.className).includes('nr-badge--success')), '已解决徽章应使用 nr-badge--success');
+		const resolvedBtn = resolvedCard.children.find((c) => c.className === 'nr-card-actions').children.find((b) => b.getAttribute('data-act') === 'resolve');
+		assert(!String(resolvedBtn.className).includes('nr-card-btn--resolve'), '已解决（撤回）按钮不应再使用绿色引导类');
+
+		// 失锚段落备注点击 editItem 应能打开备注弹窗
+		const orphanMark = {
+			id: 'bm_orphan_edit',
+			_nodeIndex: -1,
+			statusId: null,
+			note: 'Orphaned note to edit',
+			resolved: false,
+			isOrphaned: true,
+			startLine: 999,
+			blockType: 'fenced',
+			textHash: '00000000',
+			fingerprint: 'Completely unrelated removed fenced code block zzzzzzzz',
+		};
+		h.patch({ marks: [orphanMark] });
+		assertEq(h.cm.state.field(S.nrStateField).marks[0]._nodeIndex, -1, '前置：该标记应保持失锚');
+		const prevOpen = h.plugin.openBlockNote;
+		let openedArgs = null;
+		h.plugin.openBlockNote = (...args) => { openedArgs = args; };
+		try {
+			h.plugin.editItem(h.view, 'block', 'bm_orphan_edit', fakeDoc.body);
+		} finally {
+			h.plugin.openBlockNote = prevOpen;
+		}
+		assert(openedArgs && openedArgs[1] === -1 && openedArgs[3] === 'bm_orphan_edit', '失锚段落备注应允许打开编辑弹窗');
 	});
 }
 

@@ -56,6 +56,7 @@ const EXPORTS = [
 	'nrComputeDerived',
 	'nrComputeProgress',
 	'nrIsSubstantiveBlock',
+	'nrIsBlockActionResolved',
 	'nrAnchorMarks',
 	'nrScoreBlockMatch',
 	'nrDiceSimilarity',
@@ -1355,6 +1356,63 @@ check('nrShouldSplitSingleLine 尊重 single / blank / auto（跟随 strictLineB
 	assertEq(L.nrShouldSplitSingleLine({ vault: { getConfig: () => true } }, 'auto'), false);
 	assertEq(L.nrShouldSplitSingleLine({ vault: { getConfig: () => undefined } }, 'auto'), true);
 	assertEq(L.nrShouldSplitSingleLine(null, 'auto'), true);
+});
+
+group('status-cascade · 容器标题未解决备注');
+check('容器标题上的未解决备注计入 unresolvedNotes，阻止误判全部完成', () => {
+	const md = '## Section\n\nBody paragraph.';
+	const ns = L.nrParseBlocks(md);
+	assertEq(ns.length, 2);
+	const marks = [
+		{ _nodeIndex: 0, statusId: null, note: 'Check title', resolved: false },
+		{ _nodeIndex: 1, statusId: 'confirmed', note: '', resolved: false },
+	];
+	const explicitMap = L.nrBuildExplicitMap(ns, marks);
+	const effective = L.nrComputeEffective(ns, explicitMap);
+	const progress = L.nrComputeProgress(ns, explicitMap, effective, L.NR_DEFAULT_STATUSES);
+	assertEq(progress.done, progress.total);
+	assertEq(progress.unresolvedNotes, 1, '容器标题未解决备注应计入 unresolvedNotes');
+	const label = L.nrFormatProgressLabel(progress, L.NR_DEFAULT_STATUSES);
+	assert(!/All done|全部完成/.test(label), `不应误判为全部完成：${label}`);
+});
+
+check('nrIsBlockActionResolved 区分段落级完成态与备注解决态', () => {
+	const statuses = L.NR_DEFAULT_STATUSES;
+	const value = {
+		statuses,
+		effective: [
+			{ statusId: 'issue' },
+			{ statusId: 'confirmed' },
+			{ statusId: 'confirmed' },
+			{ statusId: 'issue' },
+			{ statusId: null },
+		],
+	};
+	assertEq(
+		L.nrIsBlockActionResolved(value, 0, { note: 'Fixed', resolved: true }),
+		false,
+		'issue + 已解决备注：段落本身仍未完成'
+	);
+	assertEq(
+		L.nrIsBlockActionResolved(value, 1, { note: 'Still open', resolved: false }),
+		false,
+		'confirmed + 未解决备注：段落本身仍待处理'
+	);
+	assertEq(
+		L.nrIsBlockActionResolved(value, 2, { note: '', resolved: false }),
+		true,
+		'confirmed + 无备注：段落已完成'
+	);
+	assertEq(
+		L.nrIsBlockActionResolved(value, 3, { note: '', resolved: true }),
+		false,
+		'issue + 无备注 + 残留 resolved=true：段落仍待处理'
+	);
+	assertEq(
+		L.nrIsBlockActionResolved(value, 4, { note: 'Done', resolved: true }),
+		true,
+		'无状态纯备注且已解决：已完成'
+	);
 });
 
 /* ==========================================================================

@@ -75,7 +75,6 @@ class NrInlineCommentBadgeWidget extends nrCMView.WidgetType {
 		el.style.setProperty('--nr-inline-color', this.color);
 		nrMountIcon(el, this.resolved ? 'check' : 'message-square', this.resolved ? '✓' : '');
 		const tip = this.resolved ? nrT('inline.badgeResolved') : nrT('inline.badgeOpen');
-		el.title = tip;
 		el.setAttribute('aria-label', tip);
 		const open = (ev) => {
 			ev.preventDefault();
@@ -423,7 +422,6 @@ function nrShowInlineBar(view, markId, coords) {
 		const btn = nrMakeIconLabelBtn(doc, iconName, text, `nr-tip-btn${cls ? ` ${cls}` : ''}`);
 		if (ariaLabel) {
 			btn.setAttribute('aria-label', ariaLabel);
-			btn.title = ariaLabel;
 		}
 		btn.addEventListener('click', (ev) => {
 			ev.preventDefault();
@@ -629,7 +627,6 @@ function nrShowSelectionToolbar(view) {
 	const el = doc.createElement('div');
 	el.className = 'nr-sel-toolbar';
 	el.setAttribute('role', 'toolbar');
-	el.setAttribute('aria-label', nrT('toolbar.ariaLabel'));
 
 	const group = doc.createElement('div');
 	group.className = 'nr-sel-group';
@@ -639,7 +636,6 @@ function nrShowSelectionToolbar(view) {
 		btn.className = 'nr-sel-btn';
 		btn.type = 'button';
 		const tip = nrT('toolbar.styleTip', { label });
-		btn.title = tip;
 		btn.setAttribute('aria-label', tip);
 		btn.setAttribute('data-style', style.id);
 		const isActive = activeStyles.indexOf(style.id) >= 0;
@@ -667,7 +663,6 @@ function nrShowSelectionToolbar(view) {
 		dot.className = 'nr-sel-color';
 		dot.type = 'button';
 		const cName = nrColorName(color);
-		dot.title = cName;
 		dot.setAttribute('aria-label', cName);
 		dot.setAttribute('data-color', color);
 		dot.style.setProperty('--nr-swatch', color);
@@ -700,7 +695,6 @@ function nrShowSelectionToolbar(view) {
 	commentBtn.className = 'nr-sel-btn nr-sel-btn--comment';
 	commentBtn.type = 'button';
 	const commentTip = nrT('toolbar.comment');
-	commentBtn.title = commentTip;
 	commentBtn.setAttribute('aria-label', commentTip);
 	nrMountIcon(commentBtn, 'message-square', '');
 	nrBindPress(commentBtn, (ev) => {
@@ -716,7 +710,6 @@ function nrShowSelectionToolbar(view) {
 	eraserBtn.className = 'nr-sel-btn nr-sel-btn--eraser';
 	eraserBtn.type = 'button';
 	const eraserTip = nrT('toolbar.eraser');
-	eraserBtn.title = eraserTip;
 	eraserBtn.setAttribute('aria-label', eraserTip);
 	nrMountIcon(eraserBtn, 'eraser', '⌫');
 	const eraseNow = (ev) => {

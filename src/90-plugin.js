@@ -165,6 +165,15 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			else merged.autoNoteStatusId = nonDoneFallback ? nonDoneFallback.id : '';
 		}
 		delete merged.autoIssueOnNote;
+		if (
+			typeof raw.autoInlineCommentStatusId === 'string' &&
+			raw.autoInlineCommentStatusId &&
+			merged.statuses.some((s) => s.id === raw.autoInlineCommentStatusId && !s.countsAsDone)
+		) {
+			merged.autoInlineCommentStatusId = raw.autoInlineCommentStatusId;
+		} else {
+			merged.autoInlineCommentStatusId = '';
+		}
 		if (typeof merged.dimOpacity !== 'number') merged.dimOpacity = 0.6;
 		// 旧版本默认值是 0.48（一个不好理解的档位）；未改过设置的用户一次性迁到 0.6
 		if (!raw.rev && merged.dimOpacity === 0.48) merged.dimOpacity = 0.6;
@@ -246,6 +255,8 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			includeAiPrompt: rawExport.includeAiPrompt !== false,
 		};
 		merged.aiPromptTemplate = typeof raw.aiPromptTemplate === 'string' ? raw.aiPromptTemplate : '';
+		merged.topbarChips =
+			raw.topbarChips && typeof raw.topbarChips === 'object' ? Object.assign({}, raw.topbarChips) : {};
 		const rawTools = raw.topbarTools && typeof raw.topbarTools === 'object' ? raw.topbarTools : {};
 		merged.topbarTools = {};
 		for (const t of NR_TOPBAR_TOOLS) {
@@ -317,13 +328,28 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		return this.issueStatusId();
 	}
 
-	/** 当状态被删除或改勾选「计入完成」后，自动把失效的 autoNoteStatusId 迁回可用非完成态或关闭 */
+	/** 写行内批注时自动赋予所属段落的状态 id；未开启则返回 null */
+	autoInlineCommentStatusId() {
+		const list = this.settings.statuses || [];
+		const cur = this.settings.autoInlineCommentStatusId;
+		if (typeof cur !== 'string' || !cur) return null;
+		return list.some((s) => s.id === cur && !s.countsAsDone) ? cur : null;
+	}
+
+	/** 当状态被删除或改勾选「计入完成」后，自动把失效的 autoNoteStatusId / autoInlineCommentStatusId 迁回可用非完成态或关闭 */
 	reconcileAutoNoteStatus() {
 		const list = this.settings.statuses || [];
 		const cur = this.settings.autoNoteStatusId;
-		if (typeof cur !== 'string' || !cur) return;
-		if (!list.some((s) => s.id === cur && !s.countsAsDone)) {
+		if (typeof cur === 'string' && cur && !list.some((s) => s.id === cur && !s.countsAsDone)) {
 			this.settings.autoNoteStatusId = this.issueStatusId() || '';
+		}
+		const curInline = this.settings.autoInlineCommentStatusId;
+		if (
+			typeof curInline === 'string' &&
+			curInline &&
+			!list.some((s) => s.id === curInline && !s.countsAsDone)
+		) {
+			this.settings.autoInlineCommentStatusId = '';
 		}
 	}
 
@@ -602,6 +628,10 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 				/* loadInto 内部已兜底 */
 			}
 		}
+		const after = cm.state.field(nrStateField, false);
+		if (after && after.nodesStale) {
+			cm.dispatch({ effects: nrEffectPatch.of({ refreshNodes: true }) });
+		}
 		return true;
 	}
 
@@ -794,7 +824,6 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			}
 		} else if (existing) {
 			existing.statusId = target;
-			existing.resolved = false;
 			existing.updatedAt = Date.now();
 		} else {
 			const node = value.nodes[nodeIndex];
@@ -844,7 +873,6 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 				}
 			} else if (existing) {
 				existing.statusId = statusId;
-				existing.resolved = false;
 				existing.updatedAt = now;
 			} else {
 				const created = this.makeBlockMark(value.nodes[i], statusId);
@@ -880,19 +908,22 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 				if (at >= 0) marks.splice(at, 1);
 			}
 		} else if (existing) {
+			const hadNote = !!(existing.note && String(existing.note).trim());
 			existing.note = trimmed;
-			existing.resolved = false;
 			existing.updatedAt = Date.now();
-			const targetId = this.autoNoteStatusId();
-			if (targetId && existing._nodeIndex >= 0) {
-				const eff = value.effective[existing._nodeIndex];
-				// 当前已是任意非完成态（用户自定义的「待定 / 核对 / 存疑」…）就不再覆盖
-				const alreadyActionable = !!(
-					eff &&
-					eff.statusId &&
-					!nrIsDoneStatus(value.statuses, eff.statusId)
-				);
-				if (!alreadyActionable) existing.statusId = targetId;
+			// 仅在「从无到有新增备注」时重置未解决并触发自动标态；改已有备注措辞保持原 resolved 与段落状态
+			if (!hadNote) {
+				existing.resolved = false;
+				const targetId = this.autoNoteStatusId();
+				if (targetId && existing._nodeIndex >= 0) {
+					const eff = value.effective[existing._nodeIndex];
+					const alreadyActionable = !!(
+						eff &&
+						eff.statusId &&
+						!nrIsDoneStatus(value.statuses, eff.statusId)
+					);
+					if (!alreadyActionable) existing.statusId = targetId;
+				}
 			}
 		} else {
 			if (nodeIndex < 0 || nodeIndex >= value.nodes.length) return;
@@ -948,7 +979,7 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			rect,
 			title: nrT('popover.blockNoteTitle'),
 			excerpt: node
-				? nrTruncate(node.rawHeadLine.trim(), 140)
+				? nrTruncate(nrStripMarkdown(node.rawHeadLine) || node.rawHeadLine.trim(), 140)
 				: mark
 				? nrTruncate(mark.fingerprint || '', 140)
 				: '',
@@ -957,8 +988,42 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			allowResolve: !!(mark && mark.note),
 			allowDelete: !!(mark && mark.note),
 			onSubmit: guard((text) => this.setBlockNote(view, idx, text, mark ? mark.id : null)),
-			onResolve: guard(() => this.toggleBlockActionResolved(view, idx)),
-			onDelete: guard(() => this.setBlockNote(view, idx, '', mark ? mark.id : null)),
+			onResolve: guard(() => this.toggleBlockNoteResolved(view, idx, mark ? mark.id : null)),
+			onDelete: guard(() => {
+				if (!mark || !mark.note) return;
+				const prevMark = nrCloneMark(mark);
+				const prevNote = mark.note;
+				const prevResolved = mark.resolved === true;
+				this.setBlockNote(view, idx, '', mark.id);
+				nrShowActionNotice(
+					nrT('notice.noteDeleted'),
+					nrT('notice.undoBtn'),
+					async () => {
+						if (!view.file || view.file.path !== expectedPath) return;
+						if (!(await this.ensureReady(view))) return;
+						const cm = view.editor && view.editor.cm;
+						if (!cm) return;
+						const cur = cm.state.field(nrStateField);
+						const marks = cur.marks.map(nrCloneMark);
+						const existing = marks.find(
+							(m) => m.id === prevMark.id || (idx >= 0 && m._nodeIndex === idx)
+						);
+						if (existing) {
+							existing.note = prevNote;
+							existing.resolved = prevResolved;
+							existing.updatedAt = Date.now();
+						} else {
+							prevMark.note = prevNote;
+							prevMark.resolved = prevResolved;
+							prevMark.updatedAt = Date.now();
+							marks.push(prevMark);
+						}
+						this.dispatchMarks(view, marks);
+						new Notice(nrT('notice.noteRestored'), 2500);
+					},
+					8000
+				);
+			}),
 		});
 	}
 
@@ -999,16 +1064,45 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		};
 	}
 
-	dispatchInline(view, inlineMarks) {
+	dispatchInline(view, inlineMarks, extra) {
 		view = this.resolveMarkdownView(view);
 		if (!view) return;
 		const cm = view.editor.cm;
 		const value = cm.state.field(nrStateField, false);
-		const patch = { inlineMarks, statuses: this.settings.statuses };
+		const patch = Object.assign({ inlineMarks, statuses: this.settings.statuses }, extra || {});
 		if (value && !value.enabled) patch.enabled = true;
 		cm.dispatch({ effects: nrEffectPatch.of(patch) });
 		this.persistView(view);
 		this.refreshView(view);
+	}
+
+	/** 写入非空行内批注时，按设置计算所属段落的新 marks（已有未完成态则不动） */
+	applyAutoStatusForInline(value, fromPos, toPos, targetId) {
+		if (!targetId || !value || !value.nodes || !value.nodes.length) return null;
+		const start = typeof fromPos === 'number' ? fromPos : -1;
+		const end = typeof toPos === 'number' && toPos >= start ? toPos : start;
+		if (start < 0) return null;
+		let nodeIdx = -1;
+		for (let i = 0; i < value.nodes.length; i++) {
+			const n = value.nodes[i];
+			if (n.to < start) continue;
+			if (n.from > end) break;
+			if (end > start && n.to === start) continue;
+			nodeIdx = i;
+			break;
+		}
+		if (nodeIdx < 0) return null;
+		const eff = value.effective && value.effective[nodeIdx];
+		if (eff && eff.statusId && !nrIsDoneStatus(value.statuses, eff.statusId)) return null;
+		const marks = value.marks.map(nrCloneMark);
+		const existing = marks.find((m) => m._nodeIndex === nodeIdx);
+		if (existing) {
+			existing.statusId = targetId;
+			existing.updatedAt = Date.now();
+		} else {
+			marks.push(this.makeBlockMark(value.nodes[nodeIdx], targetId));
+		}
+		return marks;
 	}
 
 	/**
@@ -1135,6 +1229,23 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 	 * - 撤回未解决：resolved=false，且 done → issue 状态
 	 * 一次 dispatch 完成，避免 setBlockStatus + setBlockResolved 互相覆盖。
 	 */
+	/** 仅切换段落备注本身的「已解决 / 未解决」状态，不改动段落审阅状态 */
+	async toggleBlockNoteResolved(viewOrCm, nodeIndex, markId) {
+		const view = this.resolveMarkdownView(viewOrCm);
+		if (!view) return;
+		if (!(await this.ensureReady(view))) return;
+		const cm = view.editor.cm;
+		const value = cm.state.field(nrStateField);
+		const marks = value.marks.map(nrCloneMark);
+		const mark = markId
+			? marks.find((m) => m.id === markId)
+			: marks.find((m) => m._nodeIndex === nodeIndex);
+		if (!mark || !String(mark.note || '').trim()) return;
+		mark.resolved = !mark.resolved;
+		mark.updatedAt = Date.now();
+		this.dispatchMarks(view, marks);
+	}
+
 	async toggleBlockActionResolved(viewOrCm, nodeIndex) {
 		const view = this.resolveMarkdownView(viewOrCm);
 		if (!view) return;
@@ -1149,12 +1260,18 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		const marks = value.marks.map(nrCloneMark);
 		let mark = marks.find((m) => m._nodeIndex === nodeIndex);
 
+		const isResolved = nrIsBlockActionResolved(value, nodeIndex, mark);
 		if (!mark) {
 			// 继承态条目（如父标题标了有问题）：先落一条显式标记再切
-			mark = this.makeBlockMark(node, doneId);
-			mark.resolved = true;
+			if (isResolved) {
+				mark = this.makeBlockMark(node, issueId);
+				mark.resolved = false;
+			} else {
+				mark = this.makeBlockMark(node, doneId);
+				mark.resolved = true;
+			}
 			marks.push(mark);
-		} else if (mark.resolved) {
+		} else if (isResolved) {
 			mark.resolved = false;
 			if (nrIsDoneStatus(value.statuses, mark.statusId) && issueId) mark.statusId = issueId;
 			else if (!mark.statusId && issueId) mark.statusId = issueId;
@@ -1204,12 +1321,17 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 				if (to <= from) return;
 				const inline = current.inlineMarks.map(nrCloneMark);
 				const existing = inline.find((m) => m._from === from && m._to === to);
+				let addedNewComment = false;
 				if (existing) {
 					const hadComment = !!(existing.comment && String(existing.comment).trim());
 					existing.comment = text;
-					if (!hadComment) existing.resolved = false;
+					if (!hadComment) {
+						existing.resolved = false;
+						addedNewComment = true;
+					}
 					existing.updatedAt = Date.now();
 				} else {
+					addedNewComment = true;
 					inline.push(
 						this.makeInlineMark(
 							state,
@@ -1222,7 +1344,10 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 						)
 					);
 				}
-				this.dispatchInline(view, inline);
+				const nextMarks = addedNewComment
+					? this.applyAutoStatusForInline(current, from, to, this.autoInlineCommentStatusId())
+					: null;
+				this.dispatchInline(view, inline, nextMarks ? { marks: nextMarks } : null);
 			},
 		});
 	}
@@ -1250,7 +1375,28 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			allowDelete: true,
 			onSubmit: guard((text) => this.setInlineComment(view, markId, text)),
 			onResolve: guard(() => this.toggleInlineResolved(view, markId)),
-			onDelete: guard(() => this.deleteInline(view, markId)),
+			onDelete: guard(() => {
+				const prevMark = nrCloneMark(mark);
+				this.deleteInline(view, markId);
+				nrShowActionNotice(
+					nrT('notice.inlineDeleted'),
+					nrT('notice.undoBtn'),
+					async () => {
+						if (!view.file || view.file.path !== expectedPath) return;
+						if (!(await this.ensureReady(view))) return;
+						const cm = view.editor && view.editor.cm;
+						if (!cm) return;
+						const cur = cm.state.field(nrStateField);
+						const inline = cur.inlineMarks.map(nrCloneMark);
+						if (!inline.some((m) => m.id === prevMark.id)) {
+							inline.push(prevMark);
+							this.dispatchInline(view, inline);
+						}
+						new Notice(nrT('notice.inlineRestored'), 2500);
+					},
+					8000
+				);
+			}),
 		});
 	}
 
@@ -1272,10 +1418,14 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			this.dispatchInline(view, inline);
 			return;
 		}
-		// 仅改措辞 → 保留原「已解决 / 未解决」状态；从无到有新增批注 → 重新打开
+		// 仅改措辞 → 保留原「已解决 / 未解决」状态；从无到有新增批注 → 重新打开并按需自动标记所属段落
 		if (!hadComment) mark.resolved = false;
 		mark.updatedAt = Date.now();
-		this.dispatchInline(view, inline);
+		const nextMarks =
+			!hadComment && mark.comment && !mark.isOrphaned && typeof mark._from === 'number'
+				? this.applyAutoStatusForInline(value, mark._from, mark._to, this.autoInlineCommentStatusId())
+				: null;
+		this.dispatchInline(view, inline, nextMarks ? { marks: nextMarks } : null);
 	}
 
 	async toggleInlineResolved(view, markId) {
@@ -1305,7 +1455,7 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 	/* ------------------------------------------------------------ 抽屉动作 */
 
 	/** 抽屉卡片 / 弹窗共用：已解决 ↔ 未解决 双向切换 */
-	resolveItem(view, kind, id) {
+	resolveItem(view, kind, id, opts) {
 		view = this.resolveMarkdownView(view);
 		if (!view) return;
 		const value = nrViewState(view);
@@ -1321,6 +1471,10 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			if (mark) nodeIndex = mark._nodeIndex;
 		}
 		if (nodeIndex < 0) return;
+		if (opts && opts.noteOnly) {
+			this.toggleBlockNoteResolved(view, nodeIndex, id && id.indexOf('node_') !== 0 ? id : null);
+			return;
+		}
 		this.toggleBlockActionResolved(view, nodeIndex);
 	}
 
@@ -1334,12 +1488,17 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		const value = nrViewState(view);
 		if (!value) return;
 		let nodeIndex = -1;
+		let mark = null;
 		if (id && id.indexOf('node_') === 0) nodeIndex = parseInt(id.slice(5), 10);
 		else {
-			const mark = value.marks.find((m) => m.id === id);
+			mark = value.marks.find((m) => m.id === id) || null;
 			if (mark) nodeIndex = mark._nodeIndex;
 		}
 		if (nodeIndex < 0) {
+			if (mark && String(mark.note || '').trim()) {
+				this.openBlockNote(view, -1, anchorEl, mark.id);
+				return;
+			}
 			new Notice(nrT('notice.blockUnlocated'));
 			return;
 		}
@@ -1472,6 +1631,11 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 		const targets = [];
 
 		if (kind === 'inline') {
+			for (const mark of value.marks) {
+				if (mark._nodeIndex < 0 || !String(mark.note || '').trim() || mark.resolved) continue;
+				const node = value.nodes[mark._nodeIndex];
+				if (node) targets.push({ from: node.from, to: node.to });
+			}
 			for (const mark of value.inlineMarks) {
 				if (!nrInlineIsPending(mark) || mark.isOrphaned || typeof mark._from !== 'number') continue;
 				targets.push({ from: mark._from, to: mark._to });
@@ -1740,7 +1904,6 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			const existing = marks.find((m) => m._nodeIndex === idx);
 			if (existing) {
 				existing.statusId = target;
-				existing.resolved = false;
 				existing.updatedAt = Date.now();
 			} else {
 				marks.push(this.makeBlockMark(value.nodes[idx], target));
@@ -1850,7 +2013,6 @@ class NoteReviewPlugin extends nrObsidian.Plugin {
 			const existing = marks.find((m) => m._nodeIndex === idx);
 			if (existing) {
 				existing.statusId = target;
-				existing.resolved = false;
 				existing.updatedAt = t;
 			} else {
 				marks.push(this.makeBlockMark(value.nodes[idx], target));

@@ -10,6 +10,15 @@ function nrIsSubstantiveBlock(node) {
 	return !node.childIndices || node.childIndices.length === 0;
 }
 
+/** 段落级「是否已处理完成」（用于待处理/全部抽屉卡片与 toggleBlockActionResolved） */
+function nrIsBlockActionResolved(value, nodeIndex, mark) {
+	const eff = value && value.effective ? value.effective[nodeIndex] : null;
+	const hasOpenNote = !!(mark && String(mark.note || '').trim() && !mark.resolved);
+	if (hasOpenNote) return false;
+	if (eff && eff.statusId) return nrIsDoneStatus(value.statuses, eff.statusId);
+	return !!(mark && mark.resolved);
+}
+
 /**
  * 由「节点下标 -> 显式标记」构造显式状态表。
  * 只有 statusId 非空（含 __unmarked__）才参与覆盖；仅写 note 不改变继承链。
@@ -134,6 +143,8 @@ function nrComputeProgress(nodes, explicitMap, effective, statuses) {
 
 	for (let i = 0; i < nodes.length; i++) {
 		const node = nodes[i];
+		const mark = explicitMap.get(i);
+		if (mark && String(mark.note || '').trim() && !mark.resolved) unresolvedNotes += 1;
 		if (!nrIsSubstantiveBlock(node)) continue;
 		total += 1;
 		const eff = effective[i];
@@ -144,8 +155,6 @@ function nrComputeProgress(nodes, explicitMap, effective, statuses) {
 		} else {
 			unmarked += 1;
 		}
-		const mark = explicitMap.get(i);
-		if (mark && mark.note && !mark.resolved) unresolvedNotes += 1;
 	}
 
 	const percent = total > 0 ? Math.round((done / total) * 100) : 0;
